@@ -1,5 +1,5 @@
 /**
- * page-world.js — Main-world bridge for discovering the Komoot Mapbox map instance.
+ * page-world.js — Main-world bridge for discovering the Komoot Mapbox/MapLibre map.
  *
  * This script runs in the page's own context (main world) where it has direct
  * access to Mapbox GL JS globals and the active map instance.  It exposes a
@@ -26,7 +26,7 @@
     }
   }
 
-  // ---------- Mapbox library detection ------------------------------------
+  // ---------- Map library detection ---------------------------------------
 
   /**
    * Try to locate the Mapbox / MapLibre map instance that Komoot is using.
@@ -98,7 +98,96 @@
         return canvas.__maplibreglMap;
       }
     }
+
+    return detectMapFromKomootReactContext();
+  }
+
+  /**
+   * Follow only the bounded React Fiber return chain from a recognized map
+   * canvas to Komoot's named MapGl context provider.
+   */
+  function detectMapFromKomootReactContext() {
+    var canvases = document.querySelectorAll('canvas.mapboxgl-canvas, canvas.maplibregl-canvas');
+
+    for (var canvasIndex = 0; canvasIndex < canvases.length; canvasIndex++) {
+      var canvas = canvases[canvasIndex];
+      var node = canvas;
+
+      for (var ancestorDepth = 0; node && ancestorDepth < 8; ancestorDepth++, node = node.parentElement) {
+        var properties = Object.getOwnPropertyNames(node);
+        var fiberKey = null;
+
+        for (var propertyIndex = 0; propertyIndex < properties.length; propertyIndex++) {
+          if (properties[propertyIndex].indexOf('__reactFiber$') === 0 ||
+              properties[propertyIndex].indexOf('__reactInternalInstance$') === 0) {
+            fiberKey = properties[propertyIndex];
+            break;
+          }
+        }
+
+        if (!fiberKey) continue;
+
+        var fiberDescriptor = Object.getOwnPropertyDescriptor(node, fiberKey);
+        var fiber = fiberDescriptor && Object.prototype.hasOwnProperty.call(fiberDescriptor, 'value')
+          ? fiberDescriptor.value
+          : null;
+
+        for (var fiberDepth = 0; fiber && fiberDepth < 128; fiberDepth++, fiber = fiber.return) {
+          var componentType = fiber.type;
+          if (typeof componentType !== 'function') continue;
+
+          var displayNameDescriptor = Object.getOwnPropertyDescriptor(componentType, 'displayName');
+          if (!displayNameDescriptor ||
+              displayNameDescriptor.value !== '@komoot/MapGl.ContextProvider') {
+            continue;
+          }
+
+          var props = fiber.memoizedProps;
+          var mapGlDescriptor = props && Object.getOwnPropertyDescriptor(props, 'mapGl');
+          var mapGl = mapGlDescriptor && Object.prototype.hasOwnProperty.call(mapGlDescriptor, 'value')
+            ? mapGlDescriptor.value
+            : null;
+          var mapDescriptor = mapGl && Object.getOwnPropertyDescriptor(mapGl, 'map');
+          var map = mapDescriptor && Object.prototype.hasOwnProperty.call(mapDescriptor, 'value')
+            ? mapDescriptor.value
+            : null;
+
+          if (isMapInstanceForCanvas(map, canvas)) return map;
+        }
+      }
+    }
+
     return null;
+  }
+
+  /** Confirm the provider's map exposes the adapter API and belongs to this canvas. */
+  function isMapInstanceForCanvas(map, canvas) {
+    var requiredMethods = [
+      'isStyleLoaded',
+      'addSource',
+      'getSource',
+      'addLayer',
+      'getLayer',
+      'setLayoutProperty',
+      'setPaintProperty',
+      'removeLayer',
+      'removeSource',
+      'on',
+      'off',
+      'getCanvas'
+    ];
+
+    if (!map || typeof map !== 'object') return false;
+
+    for (var i = 0; i < requiredMethods.length; i++) {
+      if (typeof map[requiredMethods[i]] !== 'function') return false;
+    }
+
+    try {
+      return map.getCanvas() === canvas;
+    } catch (_) {
+      return false;
+    }
   }
 
   // ---------- MapOverlayAdapter implementation ----------------------------

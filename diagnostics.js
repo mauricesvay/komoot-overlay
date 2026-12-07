@@ -206,7 +206,8 @@
 
     for (var i = 0; i < globalNames.length; i++) {
       var name = globalNames[i];
-      if (!/map|mapbox|maplibre|webgl/i.test(name)) continue;
+      if (!/(?:mapbox|maplibre|(?:^|[_$])map(?:$|[_$])|(?:^|[_$])map(?:instance|view|manager|canvas|engine|adapter|ref|handle|store|controller|provider)(?:$|[_$]))/i.test(name)) continue;
+      if (/^(?:Weak)?Map$/i.test(name)) continue;
 
       try {
         var descriptor = Object.getOwnPropertyDescriptor(window, name);
@@ -229,6 +230,7 @@
         var url = new URL(src, window.location.href);
         var filename = url.pathname.split('/').pop();
         if (!filename) return;
+        if (url.origin !== window.location.origin && !/mapbox|maplibre/i.test(filename)) return;
 
         var asset = url.origin + '/' + sanitizeHintToken(filename);
         if (scriptAssets.indexOf(asset) === -1) scriptAssets.push(asset);
