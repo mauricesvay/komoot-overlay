@@ -717,12 +717,17 @@
       }
 
       if (detail.action === 'setVisibility') {
-        for (var i = 0; i < (payload.layers || []).length; i++) {
-          currentAdapter.setLayerVisibility(payload.layers[i].id, payload.visible);
-          payload.layers[i].visible = payload.visible;
+        var layers = payload.layers || [];
+        for (var i = 0; i < layers.length; i++) {
+          try {
+            currentAdapter.setLayerVisibility(layers[i].id, payload.visible);
+          } catch (e) {
+            console.warn('setVisibility failed for layer ' + layers[i].id, e);
+          }
+          layers[i].visible = payload.visible;
         }
         if (activeOverlayDefinitions[payload.layerId]) {
-          activeOverlayDefinitions[payload.layerId].layers = payload.layers;
+          activeOverlayDefinitions[payload.layerId].layers = layers;
         }
         dispatchBridgeResponse(requestId, { applied: true });
         return;
