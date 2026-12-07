@@ -613,7 +613,8 @@
   function dispatchToPopup(message) {
     try {
       chrome.runtime.sendMessage(message, function (response) {
-        // Ignore errors if popup is not open.
+        // Popup listeners are optional; read lastError when the popup is closed.
+        if (chrome.runtime.lastError) return;
       });
     } catch (err) {
       // Popup may not be listening; silently ignore.

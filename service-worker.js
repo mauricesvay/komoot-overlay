@@ -247,7 +247,8 @@
             if (tab.url && /^https:\/\/www\.komoot\.com/.test(tab.url)) {
               try {
                 chrome.tabs.sendMessage(tab.id, message, function () {
-                  // Ignore errors (tabs may not have the content script loaded).
+                  // Some Komoot URLs do not have the content script.
+                  if (chrome.runtime.lastError) return;
                 });
               } catch (_) {}
             }
@@ -315,7 +316,10 @@
           cacheParisData(geojson, options);
 
           // Notify popup of success.
-          chrome.runtime.sendMessage({ type: 'PARIS_DATA_STATUS', payload: { status: 'refreshed', featureCount: geojson.features.length, fetchedAt: Date.now(), stale: false } });
+          chrome.runtime.sendMessage({ type: 'PARIS_DATA_STATUS', payload: { status: 'refreshed', featureCount: geojson.features.length, fetchedAt: Date.now(), stale: false } }, function () {
+            // The popup may close before the refresh finishes.
+            if (chrome.runtime.lastError) return;
+          });
           sendResponse({ success: true, geojson: geojson, featureCount: geojson.features.length, fetchedAt: Date.now() });
         })
         .catch(function (err) {
