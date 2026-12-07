@@ -183,6 +183,18 @@ header h1 {
 
 #diagnostics-result { margin-top: 6px; }
 
+#diagnostics-probe-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--color-muted);
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+#diagnostics-probe-option input { margin-top: 1px; }
+
 /* === Modal (Paris details) === */
 
 .modal {

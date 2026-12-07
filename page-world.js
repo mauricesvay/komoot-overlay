@@ -581,10 +581,85 @@
     observeNavigation: observeNavigation,
     namespaceId: namespaceId,
     _getMap: function () { return currentAdapter ? currentAdapter._getMap() : null; },
+    _getOverlayDiagnostics: getOverlayDiagnostics,
     _createAdapter: function (mapInstance) { return createAdapter(mapInstance); }
   };
 
   var activeOverlayDefinitions = {};
+
+  function getOverlayDiagnostics() {
+    var map = currentAdapter ? currentAdapter._getMap() : null;
+    if (!map) return { ready: false, overlayCount: 0, overlays: [] };
+
+    var overlays = [];
+    for (var overlayId in activeOverlayDefinitions) {
+      if (!activeOverlayDefinitions.hasOwnProperty(overlayId)) continue;
+
+      var definition = activeOverlayDefinitions[overlayId];
+      var sourcePresent = null;
+      try {
+        sourcePresent = !!map.getSource(definition.sourceId);
+      } catch (_) {}
+
+      var layers = [];
+      for (var i = 0; i < definition.layers.length; i++) {
+        var layer = definition.layers[i];
+        var exists = null;
+        var visibility = 'unknown';
+        var opacity = null;
+        var renderedFeatures = null;
+
+        try {
+          exists = !!map.getLayer(layer.id);
+        } catch (_) {}
+
+        if (exists && typeof map.getLayoutProperty === 'function') {
+          try {
+            var layoutVisibility = map.getLayoutProperty(layer.id, 'visibility');
+            visibility = layoutVisibility === undefined ? 'visible' : layoutVisibility;
+          } catch (_) {}
+        }
+
+        var opacityProperty = layer.type === 'line' ? 'line-opacity' :
+          (layer.type === 'fill' ? 'fill-opacity' :
+            (layer.type === 'circle' ? 'circle-opacity' : null));
+        if (exists && opacityProperty && typeof map.getPaintProperty === 'function') {
+          try {
+            var opacityValue = map.getPaintProperty(layer.id, opacityProperty);
+            if (typeof opacityValue === 'number') opacity = opacityValue;
+          } catch (_) {}
+        }
+
+        if (exists && typeof map.queryRenderedFeatures === 'function') {
+          try {
+            renderedFeatures = map.queryRenderedFeatures(undefined, { layers: [layer.id] }).length;
+          } catch (_) {}
+        }
+
+        layers.push({
+          type: layer.type,
+          exists: exists,
+          visibility: visibility,
+          opacity: opacity,
+          renderedFeatures: renderedFeatures
+        });
+      }
+
+      overlays.push({
+        sourcePresent: sourcePresent,
+        featureCount: definition.geojson && Array.isArray(definition.geojson.features)
+          ? definition.geojson.features.length
+          : 0,
+        layers: layers
+      });
+    }
+
+    return {
+      ready: currentAdapter.isReady(),
+      overlayCount: overlays.length,
+      overlays: overlays
+    };
+  }
 
   function dispatchBridgeResponse(requestId, payload, error) {
     document.dispatchEvent(new CustomEvent('komootOverlay:response', {

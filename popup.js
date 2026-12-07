@@ -33,6 +33,7 @@
 
   var featureCountEl = document.getElementById('feature-count');
   var diagnosticsBtn = document.getElementById('diagnostics-btn');
+  var diagnosticsProbeCheckbox = document.getElementById('diagnostics-probe-checkbox');
   var diagnosticsResultEl = document.getElementById('diagnostics-result');
 
   var parisModal = document.getElementById('paris-modal');
@@ -435,7 +436,9 @@
 
   /** Run the opt-in diagnostic compatibility check. */
   function runDiagnostics() {
+    var runOverlayProbe = diagnosticsProbeCheckbox.checked;
     diagnosticsBtn.disabled = true;
+    diagnosticsProbeCheckbox.disabled = true;
     diagnosticsResultEl.style.display = 'block';
     diagnosticsResultEl.textContent = 'Running compatibility check...';
 
@@ -445,10 +448,12 @@
       if (!tabs || tabs.length === 0) {
         diagnosticsResultEl.textContent = 'No active tab found.';
         diagnosticsBtn.disabled = false;
+        diagnosticsProbeCheckbox.disabled = false;
+        diagnosticsProbeCheckbox.checked = false;
         return;
       }
 
-      chrome.tabs.sendMessage(tabs[0].id, { type: 'RUN_DIAGNOSTICS', payload: { requestId: requestId, runOverlayProbe: false } }, function (response) {
+      chrome.tabs.sendMessage(tabs[0].id, { type: 'RUN_DIAGNOSTICS', payload: { requestId: requestId, runOverlayProbe: runOverlayProbe } }, function (response) {
         if (!chrome.runtime.lastError && response && response.success) {
           displayDiagnosticsReport(response);
 
@@ -457,6 +462,8 @@
         }
 
         diagnosticsBtn.disabled = false;
+        diagnosticsProbeCheckbox.disabled = false;
+        diagnosticsProbeCheckbox.checked = false;
       });
     });
   }

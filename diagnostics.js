@@ -41,17 +41,23 @@
     // Check 4: Main-world bridge responds with a usable map handle.
     report.checks.bridgeHandle = detectBridgeHandle();
 
-    // Check 5: Optional overlay probe (only if explicitly enabled).
+    // Check 5: Inspect overlays previously registered by this extension.
+    report.checks.overlayState = detectOverlayState();
+
+    // Check 6: Optional temporary rendering probe (only if explicitly enabled).
     report.checks.overlayProbe = { result: 'skipped', detail: '' };
 
-    if (options.runOverlayProbe === true) {
-      report.checks.overlayProbe = runOverlayProbe();
-    }
-
-    // Check 6: Style reload detection (passive observation only).
+    // Check 7: Style listener capability (passive observation only).
     report.checks.styleReloadDetection = detectStyleReload();
 
-    return report;
+    if (options.runOverlayProbe === true) {
+      return runOverlayProbe().then(function (probeResult) {
+        report.checks.overlayProbe = probeResult;
+        return report;
+      });
+    }
+
+    return Promise.resolve(report);
   }
 
   // ---------- Page type detection -----------------------------------------
@@ -337,77 +343,264 @@
     }
   }
 
-  // ---------- Overlay probe -----------------------------------------------
-
-  /** Run a temporary overlay probe (add and remove a test layer). */
-  function runOverlayProbe() {
-    var probeSourceId = 'komoot-overlay:probe:test-' + Date.now();
-    var probeLayerIds = [];
+  /** Inspect extension overlays without exposing IDs, properties, or coordinates. */
+  function detectOverlayState() {
+    var bridge = window.__komootOverlayBridge;
+    if (!bridge || typeof bridge._getOverlayDiagnostics !== 'function') {
+      return { result: 'inconclusive', detail: 'Overlay state inspection is unavailable' };
+    }
 
     try {
-      // Get the map instance via the bridge.
-      if (!window.__komootOverlayBridge || !window.__komootOverlayBridge._getMap) {
-        return { result: 'fail', detail: 'No map handle available for probe' };
+      var state = bridge._getOverlayDiagnostics();
+      if (!state || !state.ready) {
+        return { result: 'inconclusive', detail: 'Map is not ready for overlay inspection' };
       }
 
-      var map = window.__komootOverlayBridge._getMap();
-
-      if (!map || typeof map.addSource !== 'function') {
-        return { result: 'fail', detail: 'Map does not support addSource (injection may not be possible)' };
+      if (!state.overlayCount) {
+        return { result: 'not detected', detail: 'No extension overlay is registered on the active map' };
       }
 
-      // Add a small test GeoJSON (a single point).
-      var testGeojson = { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [0, 0] }, properties: { __probe__: true } }] };
+      var sourceCount = 0;
+      var missingSources = 0;
+      var unavailableSourceChecks = 0;
+      var featureCount = 0;
+      var totalLayers = 0;
+      var existingLayers = 0;
+      var missingLayers = 0;
+      var unavailableLayerChecks = 0;
+      var hiddenLayers = 0;
+      var unavailableVisibilityChecks = 0;
+      var zeroOpacityLayers = 0;
+      var unavailableOpacityChecks = 0;
+      var renderedFeatureCount = 0;
+      var renderQueryUnavailable = false;
 
-      map.addSource(probeSourceId, { type: 'geojson', data: testGeojson });
+      for (var i = 0; i < state.overlays.length; i++) {
+        var overlay = state.overlays[i];
+        if (overlay.sourcePresent === true) sourceCount++;
+        else if (overlay.sourcePresent === false) missingSources++;
+        else unavailableSourceChecks++;
+        if (typeof overlay.featureCount === 'number') featureCount += overlay.featureCount;
 
-      // Add a test layer.
-      var probeLayerId = 'komoot-overlay:probe:test-layer-' + Date.now();
-
-      try {
-        map.addLayer({
-          id: probeLayerId,
-          type: 'circle',
-          source: probeSourceId,
-          paint: { 'circle-radius': 5, 'circle-color': '#ff0000' }
-        });
-
-        probeLayerIds.push(probeLayerId);
-
-      } catch (addErr) {
-        // Clean up the source if layer addition failed.
-        try { map.removeSource(probeSourceId); } catch (_) {}
-
-        return { result: 'fail', detail: 'Could not add test layer: ' + addErr.message };
+        for (var j = 0; j < overlay.layers.length; j++) {
+          var layer = overlay.layers[j];
+          totalLayers++;
+          if (layer.exists === true) existingLayers++;
+          else if (layer.exists === false) missingLayers++;
+          else unavailableLayerChecks++;
+          if (layer.visibility === 'none') hiddenLayers++;
+          else if (layer.visibility === 'unknown') unavailableVisibilityChecks++;
+          if (layer.opacity === 0) zeroOpacityLayers++;
+          else if (layer.opacity === null) unavailableOpacityChecks++;
+          if (typeof layer.renderedFeatures === 'number') {
+            renderedFeatureCount += layer.renderedFeatures;
+          } else {
+            renderQueryUnavailable = true;
+          }
+        }
       }
 
-      // Verify the layer exists.
-      var layerExists = map.getLayer ? !!map.getLayer(probeLayerId) : false;
-
-      // Clean up: remove layer and source.
-      try {
-        if (probeLayerIds.length > 0) { map.removeLayer(probeLayerIds[0]); }
-        map.removeSource(probeSourceId);
-
-      } catch (cleanupErr) {
-        console.warn('[komoot-overlay] Overlay probe cleanup error:', cleanupErr.message);
+      var result = 'inconclusive';
+      if (missingSources > 0 || missingLayers > 0 || hiddenLayers > 0 || zeroOpacityLayers > 0) {
+        result = 'fail';
+      } else if (renderedFeatureCount > 0) {
+        result = 'pass';
       }
 
-      return {
-        result: layerExists ? 'pass' : 'fail',
-        detail: (layerExists ? 'Test overlay created, verified, and cleaned up successfully' : 'Could not verify test layer after addition')
-      };
+      var detail = state.overlayCount + ' overlay(s); ' +
+        featureCount + ' GeoJSON feature(s); ' +
+        sourceCount + '/' + state.overlayCount + ' sources present (' + missingSources + ' missing, ' + unavailableSourceChecks + ' unchecked); ' +
+        existingLayers + '/' + totalLayers + ' layers present (' + missingLayers + ' missing, ' + unavailableLayerChecks + ' unchecked); ' +
+        hiddenLayers + ' hidden, ' + zeroOpacityLayers + ' with zero opacity; ' +
+        renderedFeatureCount + ' rendered feature(s) in the current viewport';
 
+      if (unavailableVisibilityChecks > 0) detail += '; ' + unavailableVisibilityChecks + ' visibility check(s) unavailable';
+      if (unavailableOpacityChecks > 0) detail += '; ' + unavailableOpacityChecks + ' opacity check(s) unavailable';
+      if (renderQueryUnavailable) detail += '; some render queries unavailable';
+      if (result === 'inconclusive' && !renderQueryUnavailable && renderedFeatureCount === 0) {
+        detail += '; loaded geometry may be outside the viewport or empty';
+      }
+
+      return { result: result, detail: detail };
     } catch (err) {
-      // Ensure cleanup even on unexpected errors.
-      try {
-        for (var i = 0; i < probeLayerIds.length; i++) { map.removeLayer(probeLayerIds[i]); }
-        map.removeSource(probeSourceId);
-
-      } catch (_) {}
-
-      return { result: 'fail', detail: 'Probe failed: ' + err.message };
+      return { result: 'fail', detail: 'Could not inspect active overlays: ' + err.message };
     }
+  }
+
+  // ---------- Overlay probe -----------------------------------------------
+
+  /** Add a temporary marker at map center and confirm it reaches rendered output. */
+  function runOverlayProbe() {
+    var bridge = window.__komootOverlayBridge;
+    var map = bridge && typeof bridge._getMap === 'function' ? bridge._getMap() : null;
+    if (!map) return Promise.resolve({ result: 'fail', detail: 'No map handle available for probe' });
+
+    var requiredMethods = ['isStyleLoaded', 'getCenter', 'project', 'queryRenderedFeatures', 'triggerRepaint', 'addSource', 'getSource', 'addLayer', 'getLayer', 'removeLayer', 'removeSource', 'on', 'off'];
+    var missingMethods = [];
+    for (var i = 0; i < requiredMethods.length; i++) {
+      if (typeof map[requiredMethods[i]] !== 'function') missingMethods.push(requiredMethods[i]);
+    }
+    if (missingMethods.length > 0) {
+      return Promise.resolve({
+        result: 'inconclusive',
+        detail: 'Render probe requires unsupported map methods: ' + missingMethods.join(', ')
+      });
+    }
+
+    try {
+      if (!map.isStyleLoaded()) {
+        return Promise.resolve({ result: 'inconclusive', detail: 'Map style is not loaded; no probe resources were added' });
+      }
+    } catch (err) {
+      return Promise.resolve({ result: 'fail', detail: 'Could not check map readiness: ' + err.message });
+    }
+
+    var center;
+    try {
+      center = map.getCenter();
+      if (!center || !isFinite(center.lng) || !isFinite(center.lat)) {
+        return Promise.resolve({ result: 'fail', detail: 'Map returned an invalid center; no probe resources were added' });
+      }
+    } catch (err) {
+      return Promise.resolve({ result: 'fail', detail: 'Could not read map center: ' + err.message });
+    }
+
+    var probeId = Date.now() + '-' + Math.random().toString(36).substr(2, 8);
+    var probeSourceId = 'komoot-overlay:probe:source:' + probeId;
+    var probeLayerId = 'komoot-overlay:probe:layer:' + probeId;
+    var sourceCreated = false;
+    var layerCreated = false;
+    var renderListenerRegistered = false;
+    var listenerCleanupFailed = false;
+
+    function cleanUp(result) {
+      var cleanupErrors = [];
+      try {
+        if (layerCreated && map.getLayer(probeLayerId)) map.removeLayer(probeLayerId);
+        if (layerCreated && map.getLayer(probeLayerId)) cleanupErrors.push('layer');
+      } catch (_) {
+        cleanupErrors.push('layer');
+      }
+      try {
+        if (sourceCreated && map.getSource(probeSourceId)) map.removeSource(probeSourceId);
+        if (sourceCreated && map.getSource(probeSourceId)) cleanupErrors.push('source');
+      } catch (_) {
+        cleanupErrors.push('source');
+      }
+      if (listenerCleanupFailed) cleanupErrors.push('render listener');
+
+      result.sourceCreated = sourceCreated;
+      result.layerCreated = layerCreated;
+      result.rendered = result.rendered === true;
+      result.cleanup = cleanupErrors.length === 0 ? 'pass' : 'fail';
+      result.detail += cleanupErrors.length === 0
+        ? '; temporary resources removed'
+        : '; cleanup failed for ' + cleanupErrors.join(', ');
+      if (cleanupErrors.length > 0) result.result = 'fail';
+      return result;
+    }
+
+    try {
+      map.addSource(probeSourceId, {
+        type: 'geojson',
+        data: {
+          type: 'FeatureCollection',
+          features: [{
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [center.lng, center.lat] },
+            properties: { __komootOverlayProbe: true }
+          }]
+        }
+      });
+      sourceCreated = !!map.getSource(probeSourceId);
+    } catch (err) {
+      return Promise.resolve(cleanUp({ result: 'fail', detail: 'Could not add temporary source: ' + err.message }));
+    }
+    if (!sourceCreated) {
+      return Promise.resolve(cleanUp({ result: 'fail', detail: 'Map did not retain the temporary source' }));
+    }
+
+    try {
+      map.addLayer({
+        id: probeLayerId,
+        type: 'circle',
+        source: probeSourceId,
+        layout: { visibility: 'visible' },
+        paint: {
+          'circle-radius': 14,
+          'circle-color': '#ff00ff',
+          'circle-opacity': 1,
+          'circle-stroke-color': '#ffffff',
+          'circle-stroke-width': 2
+        }
+      });
+      layerCreated = !!map.getLayer(probeLayerId);
+    } catch (err) {
+      return Promise.resolve(cleanUp({ result: 'fail', detail: 'Could not add temporary layer: ' + err.message }));
+    }
+    if (!layerCreated) {
+      return Promise.resolve(cleanUp({ result: 'fail', detail: 'Map did not retain the temporary layer' }));
+    }
+
+    return new Promise(function (resolve) {
+      var finished = false;
+      var renderCount = 0;
+      var timeoutId;
+
+      function finish(result) {
+        if (finished) return;
+        finished = true;
+        if (timeoutId) clearTimeout(timeoutId);
+        if (renderListenerRegistered) {
+          try {
+            map.off('render', inspectRenderedProbe);
+          } catch (_) {
+            listenerCleanupFailed = true;
+          }
+        }
+        resolve(result);
+      }
+
+      function inspectRenderedProbe() {
+        renderCount++;
+        try {
+          var point = map.project(center);
+          var features = map.queryRenderedFeatures(point, { layers: [probeLayerId] });
+          for (var featureIndex = 0; featureIndex < features.length; featureIndex++) {
+            if (features[featureIndex].properties &&
+                features[featureIndex].properties.__komootOverlayProbe === true) {
+              finish({ result: 'pass', rendered: true, detail: 'Temporary center marker appeared in rendered map output' });
+              return;
+            }
+          }
+          if (renderCount >= 3) {
+            finish({ result: 'fail', rendered: false, detail: 'Source and layer exist, but the marker was not found in rendered output after three frames' });
+          } else {
+            map.triggerRepaint();
+          }
+        } catch (err) {
+          finish({ result: 'fail', rendered: false, detail: 'Rendered-feature query failed: ' + err.message });
+        }
+      }
+
+      try {
+        map.on('render', inspectRenderedProbe);
+        renderListenerRegistered = true;
+        timeoutId = setTimeout(function () {
+          finish({ result: 'fail', rendered: false, detail: 'Timed out waiting for the temporary marker to render' });
+        }, 3000);
+        map.triggerRepaint();
+      } catch (err) {
+        finish({ result: 'fail', rendered: false, detail: 'Could not request a map render: ' + err.message });
+      }
+    }).then(function (result) {
+      if (result.rendered) {
+        return new Promise(function (resolve) {
+          setTimeout(function () { resolve(result); }, 1200);
+        });
+      }
+      return result;
+    }).then(cleanUp);
   }
 
   // ---------- Style reload detection --------------------------------------
@@ -474,10 +667,19 @@
     if (!detail || detail.action !== 'runDiagnostics') return;
 
     var options = detail.payload || {};
-    var report;
-    try {
-      report = runDiagnostics(options);
-    } catch (err) {
+    Promise.resolve().then(function () {
+      return runDiagnostics(options);
+    }).then(function (report) {
+      document.dispatchEvent(new CustomEvent('komootOverlay:response', {
+        bubbles: true,
+        detail: {
+          requestId: detail.requestId,
+          success: true,
+          payload: report,
+          error: null
+        }
+      }));
+    }, function (err) {
       document.dispatchEvent(new CustomEvent('komootOverlay:response', {
         bubbles: true,
         detail: {
@@ -487,18 +689,7 @@
           error: err && err.message ? err.message : 'Diagnostics failed'
         }
       }));
-      return;
-    }
-
-    document.dispatchEvent(new CustomEvent('komootOverlay:response', {
-      bubbles: true,
-      detail: {
-        requestId: detail.requestId,
-        success: true,
-        payload: report,
-        error: null
-      }
-    }));
+    });
   });
 
 })();

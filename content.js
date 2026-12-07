@@ -333,52 +333,6 @@
   }
 
 
-  /** Run a temporary overlay probe (add/remove a test layer). */
-  function runOverlayProbeInternal(callback) {
-    getAdapterOrCreate(function (adapter) {
-      if (!adapter || !adapter.isReady()) {
-        callback({ result: 'fail', detail: 'Map not ready for probe' });
-        return;
-      }
-
-      var testSourceId = 'komoot-overlay:probe:test-source-' + Date.now();
-      var testLayerIds = [];
-
-      try {
-        // Add a small test GeoJSON (a single point).
-        var testGeojson = { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [0, 0] }, properties: {} }] };
-
-        adapter.setSource(testSourceId, testGeojson);
-
-        var testLayerId = 'komoot-overlay:probe:test-layer-' + Date.now();
-        adapter.ensureLayers([{ id: testLayerId, type: 'circle', source: testSourceId, paint: { 'circle-radius': 5 } }]);
-        testLayerIds.push(testLayerId);
-
-        // Verify we can read it back.
-        var layerExists = adapter.hasSource ? adapter.hasSource(testSourceId) : false;
-
-        // Remove the test resources.
-        for (var i = 0; i < testLayerIds.length; i++) {
-          adapter.removeLayer(testLayerIds[i]);
-        }
-        adapter.removeSource(testSourceId);
-
-        callback({ result: layerExists ? 'pass' : 'fail', detail: layerExists ? 'Overlay probe succeeded and cleaned up' : 'Could not verify overlay creation' });
-
-      } catch (err) {
-        // Clean up any partially added resources.
-        try {
-          for (var i = 0; i < testLayerIds.length; i++) {
-            adapter.removeLayer(testLayerIds[i]);
-          }
-          adapter.removeSource(testSourceId);
-        } catch (_) {}
-
-        callback({ result: 'fail', detail: err.message });
-      }
-    });
-  }
-
   // ---------- Utility helpers ---------------------------------------------
 
   /**
@@ -824,23 +778,13 @@
       }
     }
 
-    // Check 5: Optional overlay probe.
-    checks.overlayProbe = { result: 'skipped', detail: '' };
+    // The fallback cannot confirm rendered output safely without the main-world map API.
+    checks.overlayState = { result: 'inconclusive', detail: 'Main-world overlay diagnostics unavailable' };
+    checks.overlayProbe = runOverlayProbe
+      ? { result: 'inconclusive', detail: 'Main-world diagnostics did not respond; no render probe was run' }
+      : { result: 'skipped', detail: '' };
 
-    if (runOverlayProbe) {
-      runOverlayProbeInternal(function (result) {
-        checks.overlayProbe = result;
-
-        if (result.result === 'fail') {
-          console.warn('[komoot-overlay] Overlay probe failed, cleanup performed.');
-        }
-
-        sendResponse({ success: true, requestId: '', pageType: pageType, checks: checks, completedAt: Date.now() });
-      });
-
-    } else {
-      sendResponse({ success: true, requestId: '', pageType: pageType, checks: checks, completedAt: Date.now() });
-    }
+    sendResponse({ success: true, requestId: '', pageType: pageType, checks: checks, completedAt: Date.now() });
   }
 
 })();
