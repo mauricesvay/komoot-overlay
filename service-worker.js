@@ -30,6 +30,9 @@
     return fetch(PARIS_DATA_URL, { signal: AbortSignal.timeout(30000) })
       .then(function (response) {
         if (!response.ok) throw new Error('Network response was not ok: ' + response.status);
+        if (!response.url || new URL(response.url).protocol !== 'https:') {
+          throw new Error('Paris data redirect resolved to a non-HTTPS URL');
+        }
 
         // Check content length before reading body.
         var contentLength = parseInt(response.headers.get('content-length'), 10);
@@ -354,6 +357,9 @@
     fetch(url, { signal: AbortSignal.timeout(30000) })
       .then(function (response) {
         if (!response.ok) throw new Error('HTTP ' + response.status);
+        if (!response.url || new URL(response.url).protocol !== 'https:') {
+          throw new Error('GeoJSON URL redirect resolved to a non-HTTPS URL');
+        }
 
         return response.text().then(function (text) {
           if (text.length > MAX_RESPONSE_SIZE) {
