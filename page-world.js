@@ -1,0 +1,462 @@
+/**
+ * page-world.js — Main-world bridge for discovering the Komoot Mapbox map instance.
+ *
+ * This script runs in the page's own context (main world) where it has direct
+ * access to Mapbox GL JS globals and the active map instance.  It exposes a
+ * narrow `MapOverlayAdapter` interface back to the isolated content script via
+ * a custom DOM event, keeping extension messaging in the sandboxed world.
+ */
+
+(function () {
+  'use strict';
+
+  // ---------- helpers -----------------------------------------------------
+
+  /** Build a namespaced layer/source ID to avoid collisions. */
+  function namespaceId(prefix, id) {
+    return 'komoot-overlay:' + prefix + ':' + id;
+  }
+
+  /** Extract map bounds from the active Mapbox instance, if available. */
+  function getBounds(map) {
+    try {
+      return map.getBounds ? map.getBounds() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ---------- Mapbox library detection ------------------------------------
+
+  /**
+   * Try to locate the Mapbox / MapLibre map instance that Komoot is using.
+   *
+   * Returns the first usable `mapboxgl.Map` or equivalent, or null.
+   */
+  function findMapInstance() {
+    // Check for global mapboxgl (most common case).
+    if (typeof window.mapboxgl !== 'undefined' && typeof mapboxgl.Map === 'function') {
+      // Some extensions mutate the global; also check window.maplibregl.
+      return detectMapFromGlobals();
+    }
+
+    // Fallback: search DOM for canvas elements that look like Mapbox canvases.
+    return detectMapFromCanvas();
+  }
+
+  function detectMapFromGlobals() {
+    // Try mapboxgl.activeInstances if available.
+    if (mapboxgl.activeInstances && Array.isArray(mapboxgl.activeInstances)) {
+      for (var i = 0; i < mapboxgl.activeInstances.length; i++) {
+        var m = mapboxgl.activeInstances[i];
+        if (m && typeof m.isStyleLoaded === 'function') {
+          return m;
+        }
+      }
+    }
+
+    // Fallback: scan for canvas elements and try to associate them.
+    var canvases = document.querySelectorAll('canvas[class*="mapbox"]');
+    for (var j = 0; j < canvases.length; j++) {
+      var canvas = canvases[j];
+      // Canvas elements rendered by Mapbox often have a map reference stored.
+      if (canvas.__mapboxglMap) {
+        return canvas.__mapboxglMap;
+      }
+    }
+
+    // Last resort: check for a global registry of maps.
+    if (mapboxgl.Map && typeof mapboxgl.Map.instances === 'object') {
+      var keys = Object.keys(mapboxgl.Map.instances);
+      for (var k = 0; k < keys.length; k++) {
+        var candidate = mapboxgl.Map.instances[keys[k]];
+        if (candidate && typeof candidate.isStyleLoaded === 'function') {
+          return candidate;
+        }
+      }
+    }
+
+    // Search for maps stored in common extension hooks.
+    if (typeof window._komootMapOverlay !== 'undefined') {
+      return null; // placeholder for other extensions' maps.
+    }
+
+    return null;
+  }
+
+  function detectMapFromCanvas() {
+    var canvases = document.querySelectorAll('canvas');
+    for (var i = 0; i < canvases.length; i++) {
+      var canvas = canvases[i];
+      // Mapbox canvases typically have a specific class pattern.
+      if (canvas.classList && canvas.classList.contains('mapboxgl-canvas')) {
+        // Try to grab the map from common internal references.
+        if (canvas.__mapboxglMap) {
+          return canvas.__mapboxglMap;
+        }
+      }
+    }
+    return null;
+  }
+
+  // ---------- MapOverlayAdapter implementation ----------------------------
+
+  /**
+   * Create a MapOverlayAdapter that wraps the discovered map instance.
+   *
+   * @param {object} map - The Mapbox GL JS map instance.
+   * @returns {object} An object implementing the MapOverlayAdapter interface.
+   */
+  function createAdapter(map) {
+    var styleLoadListeners = [];
+    var mapChangeListeners = [];
+
+    // Register a one-time 'style.load' listener on the map.
+    function registerStyleLoadHandler() {
+      try {
+        // Use both 'style.load' and 'load' for compatibility.
+        map.on('style.load', function onStyleLoad() {
+          // Remove ourselves after first fire.
+          map.off('style.load', onStyleLoad);
+          // Re-register for future style reloads.
+          setTimeout(function () { map.on('style.load', onStyleLoad); }, 100);
+          for (var i = 0; i < styleLoadListeners.length; i++) {
+            styleLoadListeners[i]();
+          }
+        });
+      } catch (_) {
+        // Map may not support 'style.load' yet.
+      }
+    }
+
+    registerStyleLoadHandler();
+
+    return {
+      /** Check whether the map is ready for overlay operations. */
+      isReady: function () {
+        try {
+          return map.isStyleLoaded ? map.isStyleLoaded() : true;
+        } catch (_) {
+          return false;
+        }
+      },
+
+      /** Check whether a source with the given ID already exists. */
+      hasSource: function (id) {
+        try {
+          return map.getSource ? !!map.getSource(id) : false;
+        } catch (_) {
+          return false;
+        }
+      },
+
+      /** Add or update a GeoJSON source. */
+      setSource: function (id, geojson) {
+        try {
+          if (!map.addSource) return;
+
+          // If the source exists, update it. Otherwise add a new one.
+          if (map.getSource) {
+            var existing = map.getSource(id);
+            if (existing) {
+              existing.setData(geojson);
+              return;
+            }
+          }
+
+          map.addSource(id, { type: 'geojson', data: geojson });
+        } catch (err) {
+          console.warn('[komoot-overlay] setSource error:', err.message);
+        }
+      },
+
+      /** Ensure that the given layers exist, creating or updating as needed. */
+      ensureLayers: function (layers) {
+        try {
+          for (var i = 0; i < layers.length; i++) {
+            var layer = layers[i];
+
+            // If the layer exists, update its paint/layout properties.
+            if (map.getLayer) {
+              var existing = map.getLayer(layer.id);
+              if (existing) {
+                map.setLayoutProperty(layer.id, 'visibility', layer.visible !== false ? 'visible' : 'none');
+                if (layer.paint) {
+                  for (var key in layer.paint) {
+                    map.setPaintProperty(layer.id, key, layer.paint[key]);
+                  }
+                }
+                continue;
+              }
+            }
+
+            // Add the layer after its source is ready.
+            if (map.addLayer) {
+              map.addLayer(layer);
+            }
+          }
+        } catch (err) {
+          console.warn('[komoot-overlay] ensureLayers error:', err.message);
+        }
+      },
+
+      /** Toggle visibility of a layer by ID. */
+      setLayerVisibility: function (id, visible) {
+        try {
+          if (!map.getLayer) return;
+          var layer = map.getLayer(id);
+          if (layer) {
+            map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
+          }
+        } catch (err) {
+          console.warn('[komoot-overlay] setLayerVisibility error:', err.message);
+        }
+      },
+
+      /** Remove a layer by ID. */
+      removeLayer: function (id) {
+        try {
+          if (!map.removeLayer) return;
+          map.removeLayer(id);
+        } catch (err) {
+          console.warn('[komoot-overlay] removeLayer error:', err.message);
+        }
+      },
+
+      /** Remove a source by ID. */
+      removeSource: function (id) {
+        try {
+          if (!map.removeSource) return;
+          map.removeSource(id);
+        } catch (err) {
+          console.warn('[komoot-overlay] removeSource error:', err.message);
+        }
+      },
+
+      /** Register a callback to fire when the style reloads. Returns an unsubscribe function. */
+      onStyleLoad: function (listener) {
+        styleLoadListeners.push(listener);
+        return function () {
+          var idx = styleLoadListeners.indexOf(listener);
+          if (idx !== -1) { styleLoadListeners.splice(idx, 1); }
+        };
+      },
+
+      /** Register a callback to fire on map-relevant changes. Returns an unsubscribe function. */
+      onMapChange: function (listener) {
+        mapChangeListeners.push(listener);
+
+        // Listen for style.load as a proxy for map changes.
+        try {
+          map.on('style.load', function () {
+            for (var i = 0; i < mapChangeListeners.length; i++) {
+              mapChangeListeners[i]();
+            }
+          });
+        } catch (_) {}
+
+        return function () {
+          var idx = mapChangeListeners.indexOf(listener);
+          if (idx !== -1) { mapChangeListeners.splice(idx, 1); }
+        };
+      },
+
+      /** Get the current map bounds (useful for diagnostics). */
+      getBounds: function () {
+        return getBounds(map);
+      },
+
+      /** Get the map's container element (useful for diagnostics). */
+      getContainer: function () {
+        try { return map.getCanvas ? map.getCanvas() : null; } catch (_) { return null; }
+      },
+
+      /** Get the underlying map object for diagnostics. */
+      _getMap: function () { return map; }
+    };
+  }
+
+  // ---------- Bridge communication ----------------------------------------
+
+  /** Dispatch a custom DOM event carrying data to the isolated world. */
+  function dispatchBridgeEvent(eventName, detail) {
+    var event;
+    try {
+      event = new CustomEvent('komootOverlay:' + eventName, {
+        bubbles: true,
+        detail: detail || {}
+      });
+    } catch (e) {
+      // Fallback for older browsers.
+      event = document.createEvent('CustomEvent');
+      event.initCustomEvent('komootOverlay:' + eventName, true, false, detail || {});
+    }
+    document.dispatchEvent(event);
+  }
+
+  /** Listen for events dispatched by the content script (isolated world). */
+  function listenForBridgeEvents(onMessage) {
+    document.addEventListener('komootOverlay:message', function (event) {
+      if (event.detail && typeof onMessage === 'function') {
+        onMessage(event.detail);
+      }
+    });
+  }
+
+  // ---------- Map discovery with polling ----------------------------------
+
+  /** The currently discovered map adapter, or null. */
+  var currentAdapter = null;
+
+  /** Whether we are actively trying to find the map. */
+  var isSearching = false;
+
+  /** Maximum polling attempts before giving up. */
+  var MAX_POLL_ATTEMPTS = 60; // ~30 seconds at 500ms intervals.
+
+  /** Current polling attempt count. */
+  var pollAttempts = 0;
+
+  function tryFindAndAdapt() {
+    if (isSearching) return;
+    isSearching = true;
+
+    function poll() {
+      if (pollAttempts >= MAX_POLL_ATTEMPTS) {
+        isSearching = false;
+        dispatchBridgeEvent('mapNotFound', {});
+        return;
+      }
+
+      var mapInstance = findMapInstance();
+      if (mapInstance) {
+        currentAdapter = createAdapter(mapInstance);
+        isSearching = false;
+
+        dispatchBridgeEvent('mapFound', {
+          adapterId: 'main-bridge-' + Date.now(),
+          bounds: currentAdapter.getBounds() ? {
+            northEast: [currentAdapter.getBounds().getNorthEast().lat, currentAdapter.getBounds().getNorthEast().lng],
+            southWest: [currentAdapter.getBounds().getSouthWest().lat, currentAdapter.getBounds().getSouthWest().lng]
+          } : null
+        });
+
+        return; // Stop polling once found.
+      }
+
+      pollAttempts++;
+      setTimeout(poll, 500); // Poll every 500ms.
+    }
+
+    poll();
+  }
+
+  /** Public API for the content script to request map discovery. */
+  function startDiscovery() {
+    if (currentAdapter && currentAdapter.isReady()) return;
+
+    pollAttempts = 0;
+    tryFindAndAdapt();
+  }
+
+  /** Refresh the map reference if the current one is no longer valid. */
+  function refreshMapReference(callback) {
+    if (currentAdapter && currentAdapter.isReady()) {
+      if (typeof callback === 'function') {
+        callback(currentAdapter);
+      }
+      return;
+    }
+
+    // Try to find a new map instance.
+    var mapInstance = findMapInstance();
+    if (mapInstance) {
+      currentAdapter = createAdapter(mapInstance);
+      dispatchBridgeEvent('mapFound', {
+        adapterId: 'main-bridge-' + Date.now(),
+        bounds: currentAdapter.getBounds() ? {
+          northEast: [currentAdapter.getBounds().getNorthEast().lat, currentAdapter.getBounds().getNorthEast().lng],
+          southWest: [currentAdapter.getBounds().getSouthWest().lat, currentAdapter.getBounds().getSouthWest().lng]
+        } : null
+      });
+
+      if (typeof callback === 'function') {
+        callback(currentAdapter);
+      }
+    } else if (typeof callback === 'function') {
+      callback(null);
+    }
+  }
+
+  // ---------- SPA navigation detection ------------------------------------
+
+  /** Detect URL changes via pushState / popstate. */
+  function observeNavigation(onNavigate) {
+    var originalPushState = history.pushState;
+    var originalReplaceState = history.replaceState;
+
+    history.pushState = function () {
+      originalPushState.apply(this, arguments);
+      if (typeof onNavigate === 'function') { onNavigate(); }
+    };
+
+    history.replaceState = function () {
+      originalReplaceState.apply(this, arguments);
+      if (typeof onNavigate === 'function') { onNavigate(); }
+    };
+
+    window.addEventListener('popstate', function () {
+      if (typeof onNavigate === 'function') { onNavigate(); }
+    });
+
+    // Also watch for body mutations that may indicate SPA navigation.
+    try {
+      var observer = new MutationObserver(function (mutations) {
+        for (var i = 0; i < mutations.length; i++) {
+          var mutation = mutations[i];
+          if (mutation.type === 'childList' && mutation.addedNodes.length > 0) {
+            // Check if a new map canvas appeared.
+            for (var j = 0; j < mutation.addedNodes.length; j++) {
+              var node = mutation.addedNodes[j];
+              if (node.nodeType === 1 && node.classList) {
+                var canvases = node.querySelectorAll ? node.querySelectorAll('canvas.mapboxgl-canvas') : [];
+                if (canvases.length > 0 && currentAdapter && !currentAdapter.isReady()) {
+                  if (typeof onNavigate === 'function') { onNavigate(); }
+                }
+              }
+            }
+          }
+        }
+      });
+
+      observer.observe(document.body || document.documentElement, {
+        childList: true,
+        subtree: true
+      });
+
+      return function () { observer.disconnect(); };
+    } catch (_) {
+      // MutationObserver not available.
+      return function () {};
+    }
+  }
+
+  // ---------- Expose to content script ------------------------------------
+
+  window.__komootOverlayBridge = {
+    startDiscovery: startDiscovery,
+    refreshMapReference: refreshMapReference,
+    observeNavigation: observeNavigation,
+    namespaceId: namespaceId
+  };
+
+  // Auto-discover on load (for pages that already have the map rendered).
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () {
+      setTimeout(startDiscovery, 1000); // Delay to let Komoot initialize.
+    });
+  } else {
+    setTimeout(startDiscovery, 1000);
+  }
+
+})();
