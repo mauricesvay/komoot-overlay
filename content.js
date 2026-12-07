@@ -117,13 +117,6 @@
   function setupMainWorldEventListener() {
     document.addEventListener('komootOverlay:mapFound', function (event) {
       console.log('[komoot-overlay] Map instance discovered.');
-
-      // The main-world bridge provides an adapter reference through the page-world API.
-      if (window.__komootOverlayBridge) {
-        // Trigger discovery via the bridge.
-        window.__komootOverlayBridge.startDiscovery();
-      }
-
       // Notify popup that overlay is available.
       dispatchToPopup({ type: 'MAP_FOUND', payload: event.detail || {} });
     });
@@ -136,12 +129,6 @@
 
     document.addEventListener('komootOverlay:bridgeReady', function (event) {
       console.log('[komoot-overlay] Main-world bridge script loaded.');
-
-      // Start map discovery now that the bridge is available.
-      if (window.__komootOverlayBridge) {
-        window.__komootOverlayBridge.startDiscovery();
-      }
-
       dispatchToPopup({ type: 'BRIDGE_READY', payload: {} });
     });
   }
@@ -211,36 +198,31 @@
     var layerDefinitions = splitGeometryTypes(layerId, geojson, config);
 
     try {
-      // Get or create the adapter via the main-world bridge.
       getAdapterOrCreate(function (adapter) {
         if (!adapter) {
           sendResponse({ success: false, error: 'Map not ready. Please wait for the map to load.' });
           dispatchToPopup({ type: 'LAYER_STATUS', payload: { layerId: layerId, status: 'error', error: 'Map not ready' } });
           return;
         }
-
-        // Add or update the source.
-        adapter.setSource(sourceId, geojson);
-
-        // Ensure all layers are created or updated.
-        adapter.ensureLayers(layerDefinitions);
-
-        // Track the overlay for reapplication after style changes.
-        activeOverlays[layerId] = {
+        sendToMainWorld('applyOverlay', {
+          layerId: layerId,
           sourceId: sourceId,
-          layers: layerDefinitions,
           geojson: geojson,
-          config: config
-        };
-
-        // Count features for status.
-        var featureCount = 0;
-        if (geojson.features) {
-          featureCount = geojson.features.length;
-        }
-
-        sendResponse({ success: true, layerId: layerId, featureCount: featureCount });
-        dispatchToPopup({ type: 'LAYER_STATUS', payload: { layerId: layerId, status: 'loaded', featureCount: featureCount } });
+          layers: layerDefinitions
+        }).then(function () {
+          activeOverlays[layerId] = {
+            sourceId: sourceId,
+            layers: layerDefinitions,
+            geojson: geojson,
+            config: config
+          };
+          var featureCount = geojson.features ? geojson.features.length : 0;
+          sendResponse({ success: true, layerId: layerId, featureCount: featureCount });
+          dispatchToPopup({ type: 'LAYER_STATUS', payload: { layerId: layerId, status: 'loaded', featureCount: featureCount } });
+        }).catch(function (err) {
+          sendResponse({ success: false, error: err.message });
+          dispatchToPopup({ type: 'LAYER_STATUS', payload: { layerId: layerId, status: 'error', error: err.message } });
+        });
       });
 
     } catch (err) {
@@ -253,22 +235,22 @@
     var layerId = payload.layerId;
     var visible = payload.visible;
 
-    getAdapterOrCreate(function (adapter) {
-      if (!adapter || !activeOverlays[layerId]) {
-        sendResponse({ success: false, error: 'Layer not found' });
-        return;
-      }
+    if (!activeOverlays[layerId]) {
+      sendResponse({ success: false, error: 'Layer not found' });
+      return;
+    }
 
-      // Update visibility for all layers belonging to this overlay.
+    sendToMainWorld('setVisibility', {
+      layerId: layerId,
+      layers: activeOverlays[layerId].layers,
+      visible: visible
+    }).then(function () {
       for (var i = 0; i < activeOverlays[layerId].layers.length; i++) {
-        var layer = activeOverlays[layerId].layers[i];
-        adapter.setLayerVisibility(layer.id, visible);
-
-        // Update tracked config.
-        layer.visible = visible;
+        activeOverlays[layerId].layers[i].visible = visible;
       }
-
       sendResponse({ success: true, layerId: layerId });
+    }).catch(function (err) {
+      sendResponse({ success: false, error: err.message });
     });
   }
 
@@ -276,25 +258,17 @@
   function handleRemoveLayer(payload, sendResponse) {
     var layerId = payload.layerId;
 
-    getAdapterOrCreate(function (adapter) {
-      if (!adapter || !activeOverlays[layerId]) {
-        sendResponse({ success: false, error: 'Layer not found' });
-        return;
-      }
+    if (!activeOverlays[layerId]) {
+      sendResponse({ success: false, error: 'Layer not found' });
+      return;
+    }
 
-      // Remove all layers for this overlay.
-      for (var i = 0; i < activeOverlays[layerId].layers.length; i++) {
-        adapter.removeLayer(activeOverlays[layerId].layers[i].id);
-      }
-
-      // Remove the source.
-      adapter.removeSource(activeOverlays[layerId].sourceId);
-
-      // Clean up tracked state.
+    sendToMainWorld('removeOverlay', { layerId: layerId }).then(function () {
       delete activeOverlays[layerId];
-
       sendResponse({ success: true, layerId: layerId });
       dispatchToPopup({ type: 'LAYER_REMOVED', payload: { layerId: layerId } });
+    }).catch(function (err) {
+      sendResponse({ success: false, error: err.message });
     });
   }
 
@@ -325,8 +299,6 @@
   function handleRunDiagnostics(payload, sendResponse) {
     var requestId = payload.requestId || generateRequestId();
     var runOverlayProbe = payload.runOverlayProbe === true;
-
-    injectMainWorldBridge();
 
     // Inject the diagnostics module (main-world).
     injectDiagnosticsModule();
@@ -421,84 +393,60 @@
    * Ensure the map adapter is available, discovering it if necessary.
    */
   function getAdapterOrCreate(callback) {
-    // Try to get the adapter from the main-world bridge.
-    if (window.__komootOverlayBridge) {
-      window.__komootOverlayBridge.startDiscovery();
-
-      // Poll for the adapter.
-      (function poll() {
-        if (window.__komootOverlayBridge && window.__komootOverlayBridge._getMap) {
-          // We have a map instance; create or reuse the adapter.
-          if (!mapAdapter) {
-            var mapInstance = window.__komootOverlayBridge._getMap();
-            if (mapInstance) {
-              // Reuse the bridge's createAdapter method.
-              mapAdapter = window.__komootOverlayBridge._createAdapter ? window.__komootOverlayBridge._createAdapter(mapInstance) : null;
-            }
-
-            // Fallback: create a minimal adapter from the bridge API.
-            if (!mapAdapter) {
-              mapAdapter = createMinimalAdapterFromBridge();
-            }
-          }
-
-          callback(mapAdapter);
-          return;
-        }
-
-        setTimeout(poll, 500);
-      })();
-
-    } else {
-      // No bridge available; try injecting it.
-      injectMainWorldBridge();
-
-      // Poll for the bridge to become available.
-      (function poll() {
-        if (!window.__komootOverlayBridge) {
-          setTimeout(poll, 500);
-        } else {
-          window.__komootOverlayBridge.startDiscovery();
-
-          (function pollAdapter() {
-            if (!window.__komootOverlayBridge || !window.__komootOverlayBridge._getMap) {
-              setTimeout(pollAdapter, 500);
-            } else {
-              if (!mapAdapter) {
-                var mapInstance = window.__komootOverlayBridge._getMap();
-                if (mapInstance) {
-                  mapAdapter = window.__komootOverlayBridge._createAdapter ? window.__komootOverlayBridge._createAdapter(mapInstance) : null;
-                }
-
-                if (!mapAdapter) {
-                  mapAdapter = createMinimalAdapterFromBridge();
-                }
-              }
-
-              callback(mapAdapter);
-            }
-          })();
-        }
-      })();
+    if (!mapAdapter) {
+      mapAdapter = createBridgeAdapter();
     }
+
+    var attempts = 0;
+    (function poll() {
+      if (attempts >= 60) {
+        callback(null);
+        return;
+      }
+      attempts++;
+      sendToMainWorld('getStatus', {}).then(function (response) {
+        if (response.payload && response.payload.ready) {
+          callback(mapAdapter);
+        } else {
+          setTimeout(poll, 500);
+        }
+      }).catch(function () {
+        setTimeout(poll, 500);
+      });
+    })();
   }
 
-  /** Create a minimal adapter when the main-world bridge's createAdapter is not exposed. */
-  function createMinimalAdapterFromBridge() {
-    // Use the bridge's refreshMapReference to get a map instance.
+  /** Create an adapter that crosses the isolated/main-world boundary via DOM events. */
+  function createBridgeAdapter() {
+    var pendingSourceId = null;
+    var pendingGeojson = null;
+
     return {
-      isReady: function () { try { return !!window.__komootOverlayBridge && window.__komootOverlayBridge._getMap(); } catch (_) { return false; } },
-      hasSource: function (id) { try { var m = window.__komootOverlayBridge._getMap(); return m && m.getSource ? !!m.getSource(id) : false; } catch (_) { return false; } },
-      setSource: function (id, geojson) { try { var m = window.__komootOverlayBridge._getMap(); if (m && m.addSource) { var existing = m.getSource ? m.getSource(id) : null; if (existing && existing.setData) { existing.setData(geojson); } else { m.addSource(id, { type: 'geojson', data: geojson }); } } } catch (_) {} },
-      ensureLayers: function (layers) { try { var m = window.__komootOverlayBridge._getMap(); if (!m || !m.addLayer) return; for (var i = 0; i < layers.length; i++) { var l = layers[i]; if (m.getLayer) { var e = m.getLayer(l.id); if (e) { m.setLayoutProperty(l.id, 'visibility', l.visible !== false ? 'visible' : 'none'); if (l.paint) { for (var key in l.paint) { m.setPaintProperty(l.id, key, l.paint[key]); } } continue; } } if (m.addLayer) { m.addLayer(l); } } } catch (_) {} },
-      setLayerVisibility: function (id, visible) { try { var m = window.__komootOverlayBridge._getMap(); if (m && m.getLayer && m.setLayoutProperty) { var l = m.getLayer(id); if (l) { m.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none'); } } } catch (_) {} },
-      removeLayer: function (id) { try { var m = window.__komootOverlayBridge._getMap(); if (m && m.removeLayer) { m.removeLayer(id); } } catch (_) {} },
-      removeSource: function (id) { try { var m = window.__komootOverlayBridge._getMap(); if (m && m.removeSource) { m.removeSource(id); } } catch (_) {} },
-      onStyleLoad: function (listener) { try { var m = window.__komootOverlayBridge._getMap(); if (m && m.on) { m.on('style.load', listener); } return function () {}; } catch (_) { return function () {}; } },
-      onMapChange: function (listener) { try { var m = window.__komootOverlayBridge._getMap(); if (m && m.on) { m.on('style.load', listener); } return function () {}; } catch (_) { return function () {}; } },
-      getBounds: function () { try { var m = window.__komootOverlayBridge._getMap(); return m && m.getBounds ? m.getBounds() : null; } catch (_) { return null; } },
-      getContainer: function () { try { var m = window.__komootOverlayBridge._getMap(); return m && m.getCanvas ? m.getCanvas() : null; } catch (_) { return null; } },
-      _getMap: function () { try { return window.__komootOverlayBridge._getMap(); } catch (_) { return null; } }
+      isReady: function () { return mapAdapter === this; },
+      hasSource: function () { return true; },
+      setSource: function (id, geojson) { pendingSourceId = id; pendingGeojson = geojson; },
+      ensureLayers: function (layers) {
+        if (!pendingSourceId || !pendingGeojson) return;
+        var layerId = pendingSourceId.replace('komoot-overlay:source:', '');
+        sendToMainWorld('applyOverlay', {
+          layerId: layerId,
+          sourceId: pendingSourceId,
+          geojson: pendingGeojson,
+          layers: layers
+        });
+        pendingSourceId = null;
+        pendingGeojson = null;
+      },
+      setLayerVisibility: function (id, visible) {
+        var overlay = activeOverlays[id.replace(/^komoot-overlay:layer:/, '').replace(/:(point|line|fill|line-outline)$/, '')];
+        if (overlay) {
+          sendToMainWorld('setVisibility', { layerId: overlay.sourceId.replace('komoot-overlay:source:', ''), layers: overlay.layers, visible: visible });
+        }
+      },
+      removeLayer: function () {},
+      removeSource: function () {},
+      onStyleLoad: function () { return function () {}; },
+      onMapChange: function () { return function () {}; }
     };
   }
 
@@ -695,9 +643,6 @@
   // ---------- Initialization ----------------------------------------------
 
   function init() {
-    // Inject the main-world bridge.
-    injectMainWorldBridge();
-
     // Set up event listeners for bridge responses.
     setupMainWorldEventListener();
 

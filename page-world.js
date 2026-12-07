@@ -123,6 +123,24 @@
           for (var i = 0; i < styleLoadListeners.length; i++) {
             styleLoadListeners[i]();
           }
+          for (var overlayId in activeOverlayDefinitions) {
+            if (activeOverlayDefinitions.hasOwnProperty(overlayId)) {
+              var overlay = activeOverlayDefinitions[overlayId];
+              try {
+                if (map.getSource && map.getSource(overlay.sourceId)) {
+                  map.getSource(overlay.sourceId).setData(overlay.geojson);
+                } else {
+                  map.addSource(overlay.sourceId, { type: 'geojson', data: overlay.geojson });
+                }
+                for (var layerIndex = 0; layerIndex < overlay.layers.length; layerIndex++) {
+                  var layer = overlay.layers[layerIndex];
+                  if (!map.getLayer || !map.getLayer(layer.id)) {
+                    map.addLayer(layer);
+                  }
+                }
+              } catch (_) {}
+            }
+          }
         });
       } catch (_) {
         // Map may not support 'style.load' yet.
@@ -447,8 +465,94 @@
     startDiscovery: startDiscovery,
     refreshMapReference: refreshMapReference,
     observeNavigation: observeNavigation,
-    namespaceId: namespaceId
+    namespaceId: namespaceId,
+    _getMap: function () { return currentAdapter ? currentAdapter._getMap() : null; },
+    _createAdapter: function (mapInstance) { return createAdapter(mapInstance); }
   };
+
+  var activeOverlayDefinitions = {};
+
+  function dispatchBridgeResponse(requestId, payload, error) {
+    document.dispatchEvent(new CustomEvent('komootOverlay:response', {
+      bubbles: true,
+      detail: {
+        requestId: requestId,
+        success: !error,
+        payload: payload || {},
+        error: error || null
+      }
+    }));
+  }
+
+  document.addEventListener('komootOverlay:request', function (event) {
+    var detail = event.detail;
+    if (!detail || !detail.requestId || typeof detail.action !== 'string') return;
+
+    var requestId = detail.requestId;
+    var payload = detail.payload || {};
+
+    try {
+      if (detail.action === 'getStatus') {
+        var map = currentAdapter ? currentAdapter._getMap() : null;
+        dispatchBridgeResponse(requestId, {
+          ready: !!(map && currentAdapter.isReady()),
+          hasMap: !!map
+        });
+        return;
+      }
+
+      if (!currentAdapter) {
+        var found = findMapInstance();
+        if (found) currentAdapter = createAdapter(found);
+      }
+
+      if (!currentAdapter || !currentAdapter.isReady()) {
+        dispatchBridgeResponse(requestId, {}, 'Map not ready');
+        return;
+      }
+
+      if (detail.action === 'applyOverlay') {
+        currentAdapter.setSource(payload.sourceId, payload.geojson);
+        currentAdapter.ensureLayers(payload.layers);
+        activeOverlayDefinitions[payload.layerId] = {
+          sourceId: payload.sourceId,
+          geojson: payload.geojson,
+          layers: payload.layers
+        };
+        dispatchBridgeResponse(requestId, { applied: true });
+        return;
+      }
+
+      if (detail.action === 'setVisibility') {
+        for (var i = 0; i < (payload.layers || []).length; i++) {
+          currentAdapter.setLayerVisibility(payload.layers[i].id, payload.visible);
+          payload.layers[i].visible = payload.visible;
+        }
+        if (activeOverlayDefinitions[payload.layerId]) {
+          activeOverlayDefinitions[payload.layerId].layers = payload.layers;
+        }
+        dispatchBridgeResponse(requestId, { applied: true });
+        return;
+      }
+
+      if (detail.action === 'removeOverlay') {
+        var definition = activeOverlayDefinitions[payload.layerId];
+        if (definition) {
+          for (var j = 0; j < definition.layers.length; j++) {
+            currentAdapter.removeLayer(definition.layers[j].id);
+          }
+          currentAdapter.removeSource(definition.sourceId);
+          delete activeOverlayDefinitions[payload.layerId];
+        }
+        dispatchBridgeResponse(requestId, { removed: true });
+        return;
+      }
+
+      dispatchBridgeResponse(requestId, {}, 'Unknown bridge action');
+    } catch (err) {
+      dispatchBridgeResponse(requestId, {}, err && err.message ? err.message : 'Bridge action failed');
+    }
+  });
 
   // Auto-discover on load (for pages that already have the map rendered).
   if (document.readyState === 'loading') {
