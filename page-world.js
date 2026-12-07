@@ -509,7 +509,7 @@
 
   document.addEventListener('komootOverlay:request', function (event) {
     var detail = event.detail;
-    if (!detail || !detail.requestId || typeof detail.action !== 'string') return;
+    if (!detail || !detail.requestId || typeof detail.action !== 'string' || detail.action === 'runDiagnostics') return;
 
     var requestId = detail.requestId;
     var payload = detail.payload || {};

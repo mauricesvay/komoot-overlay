@@ -63,49 +63,51 @@
   function sendToMainWorld(action, payload) {
     var requestId = generateRequestId();
 
-    // Dispatch a request event.
-    document.dispatchEvent(new CustomEvent('komootOverlay:request', {
-      bubbles: true,
-      detail: { action: action, payload: payload, requestId: requestId }
-    }));
-
-    // Wait for a response event from the main-world bridge.
     return new Promise(function (resolve, reject) {
+      var timeoutId;
+
+      function cleanup() {
+        document.removeEventListener('komootOverlay:response', handler);
+        clearTimeout(timeoutId);
+        delete pendingRequests[requestId];
+      }
+
       var handler = function (event) {
         if (event.detail && event.detail.requestId === requestId) {
-          document.removeEventListener('komootOverlay:response', handler);
+          cleanup();
 
           if (event.detail.error) {
             reject(new Error(event.detail.error));
           } else {
             resolve(event.detail);
           }
-
-          return true; // Remove handler after first match.
         }
       };
 
       document.addEventListener('komootOverlay:response', handler);
 
-      // Timeout after 10 seconds.
-      setTimeout(function () {
-        document.removeEventListener('komootOverlay:response', handler);
-
-        // Clean up from pending requests.
-        var idx = Object.keys(pendingRequests).indexOf(requestId);
-        if (idx !== -1) { delete pendingRequests[requestId]; }
-
+      timeoutId = setTimeout(function () {
+        cleanup();
         reject(new Error('Main-world bridge did not respond within 10 seconds'));
       }, 10000);
 
-      // Track pending requests for cleanup.
       if (Object.keys(pendingRequests).length >= MAX_PENDING_REQUESTS) {
-        // Remove oldest pending request.
         var keys = Object.keys(pendingRequests);
         delete pendingRequests[keys[0]];
       }
 
       pendingRequests[requestId] = { resolve: resolve, reject: reject };
+
+      // Register the listener before dispatch because the bridge may respond synchronously.
+      try {
+        document.dispatchEvent(new CustomEvent('komootOverlay:request', {
+          bubbles: true,
+          detail: { action: action, payload: payload, requestId: requestId }
+        }));
+      } catch (err) {
+        cleanup();
+        reject(err);
+      }
     });
   }
 
@@ -750,8 +752,6 @@
     setTimeout(init, 100); // Small delay to let Komoot initialize.
   }
 
-})();
-
   // ---------- Diagnostics helpers -----------------------------------------
 
   /** Inject the diagnostics.js module into the main world. */
@@ -835,4 +835,6 @@
       sendResponse({ success: true, requestId: '', pageType: pageType, checks: checks, completedAt: Date.now() });
     }
   }
+
+})();
 
