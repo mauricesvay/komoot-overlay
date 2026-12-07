@@ -291,6 +291,7 @@
           featureCount: overlay.geojson.features ? overlay.geojson.features.length : 0,
           sourceId: overlay.sourceId,
           layerCount: overlay.layers.length,
+          visible: overlay.layers.every(function (layer) { return layer.visible !== false; }),
           config: overlay.config
         });
       }

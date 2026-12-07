@@ -59,6 +59,7 @@
 
     // Load Paris data status from service worker.
     loadParisStatus();
+    loadCurrentOverlay();
   }
 
   /** Wire up all event listeners on DOM elements. */
@@ -196,7 +197,6 @@
       if (!tabs || tabs.length === 0) { updateStatus('No active tab found'); return; }
 
       var layerId = 'user-' + Date.now().toString(36);
-      currentLayerId = layerId;
 
       var config = buildConfigFromSettings();
       config.visible = true;
@@ -204,6 +204,8 @@
       chrome.tabs.sendMessage(tabs[0].id, { type: 'LOAD_GEOJSON', payload: { layerId: layerId, geojson: geojson, config: config } }, function (response) {
         if (!chrome.runtime.lastError) {
           if (response && response.success) {
+            currentLayerId = layerId;
+            setOverlayToggleState(true);
             updateStatus(response.featureCount + ' features loaded from ' + (sourceInfo.name || sourceInfo.url || 'data'));
           } else {
             updateStatus('Failed to load: ' + (response && response.error ? response.error : chrome.runtime.lastError.message));
@@ -327,6 +329,8 @@
             if (chrome.runtime.lastError) {
               updateStatus('Could not reach the Komoot page script: ' + chrome.runtime.lastError.message);
             } else if (loadResponse && loadResponse.success) {
+              currentLayerId = layerId;
+              setOverlayToggleState(true);
               var featureCount = typeof response.featureCount === 'number'
                 ? response.featureCount
                 : response.geojson.features.length;
@@ -361,7 +365,9 @@
         if (chrome.runtime.lastError) {
           updateStatus('Could not reach the Komoot page script: ' + chrome.runtime.lastError.message);
         } else if (response && response.success) {
+          if (currentLayerId === 'paris-roadworks') currentLayerId = null;
           updateStatus('Paris roadworks removed');
+          loadCurrentOverlay();
         } else {
           updateStatus('Could not remove Paris roadworks: ' + (response && response.error ? response.error : 'No response from the page script'));
         }
@@ -392,7 +398,76 @@
 
   /** Set the overlay visibility (ON/OFF). */
   function setOverlayVisible(visible) {
-    // Update button states.
+    chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
+      if (chrome.runtime.lastError) {
+        updateStatus('Could not find the active tab: ' + chrome.runtime.lastError.message);
+        return;
+      }
+      if (!tabs || tabs.length === 0) {
+        updateStatus('No active tab found.');
+        return;
+      }
+
+      var tabId = tabs[0].id;
+      function applyVisibility(layerId) {
+        chrome.tabs.sendMessage(tabId, {
+          type: 'SET_LAYER_VISIBILITY',
+          payload: { layerId: layerId, visible: visible }
+        }, function (response) {
+          if (chrome.runtime.lastError) {
+            updateStatus('Could not reach the Komoot page script: ' + chrome.runtime.lastError.message);
+          } else if (response && response.success) {
+            currentLayerId = layerId;
+            setOverlayToggleState(visible);
+            updateStatus(visible ? 'Overlay enabled' : 'Overlay disabled');
+          } else {
+            currentLayerId = null;
+            updateStatus('Failed to toggle overlay: ' + (response && response.error ? response.error : 'No response from the page script'));
+          }
+        });
+      }
+
+      if (currentLayerId) {
+        applyVisibility(currentLayerId);
+        return;
+      }
+
+      chrome.tabs.sendMessage(tabId, { type: 'GET_OVERLAY_STATUS' }, function (response) {
+        if (chrome.runtime.lastError) {
+          updateStatus('Could not reach the Komoot page script: ' + chrome.runtime.lastError.message);
+          return;
+        }
+        if (!response || !response.success || !response.overlays || response.overlays.length === 0) {
+          updateStatus('No overlay loaded on this tab.');
+          return;
+        }
+
+        applyVisibility(response.overlays[response.overlays.length - 1].layerId);
+      });
+    });
+  }
+
+  function loadCurrentOverlay() {
+    chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
+      if (chrome.runtime.lastError || !tabs || tabs.length === 0) return;
+
+      chrome.tabs.sendMessage(tabs[0].id, { type: 'GET_OVERLAY_STATUS' }, function (response) {
+        if (chrome.runtime.lastError || !response || !response.success || !response.overlays) return;
+        if (response.overlays.length === 0) {
+          currentLayerId = null;
+          overlayOnBtn.classList.remove('active');
+          overlayOffBtn.classList.remove('active');
+          return;
+        }
+
+        var overlay = response.overlays[response.overlays.length - 1];
+        currentLayerId = overlay.layerId;
+        if (typeof overlay.visible === 'boolean') setOverlayToggleState(overlay.visible);
+      });
+    });
+  }
+
+  function setOverlayToggleState(visible) {
     if (visible) {
       overlayOnBtn.classList.add('active');
       overlayOffBtn.classList.remove('active');
@@ -400,24 +475,6 @@
       overlayOnBtn.classList.remove('active');
       overlayOffBtn.classList.add('active');
     }
-
-    // Send to active tab.
-    chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
-      if (!tabs || tabs.length === 0) return;
-
-      // If Paris is enabled, toggle it. Otherwise toggle the last loaded overlay.
-      if (currentLayerId) {
-        chrome.tabs.sendMessage(tabs[0].id, { type: 'SET_LAYER_VISIBILITY', payload: { layerId: currentLayerId, visible: visible } }, function (response) {
-          if (!chrome.runtime.lastError && response && response.success) {
-            updateStatus(visible ? 'Overlay enabled' : 'Overlay disabled');
-          } else if (!chrome.runtime.lastError && response) {
-            updateStatus('Failed to toggle: ' + (response.error || ''));
-          }
-        });
-      } else {
-        updateStatus(visible ? 'Overlay enabled' : 'No layer loaded');
-      }
-    });
   }
 
   // ---------- Diagnostics -----------------------------------------------
