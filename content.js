@@ -469,9 +469,8 @@
       if (feature.type !== 'Feature') return 'Feature at index ' + i + ' must have type "Feature" (got: ' + (feature.type || 'undefined') + ')';
 
       if (!feature.geometry) return 'Feature at index ' + i + ' is missing "geometry"';
-
-      var geom = feature.geometry;
-      validateGeometry(geom, i);
+      var geometryError = validateGeometry(feature.geometry, i);
+      if (geometryError) return geometryError;
     }
 
     return null; // Valid.
@@ -490,33 +489,48 @@
     }
 
     // Validate coordinates are finite numbers within bounds.
-    validateCoordinates(geometry.coordinates, featureIndex);
+    return validateCoordinates(geometry.coordinates, featureIndex);
   }
 
   /** Validate that coordinates are finite numbers within lat/lon bounds. */
   function validateCoordinates(coords, featureIndex) {
-    if (!Array.isArray(coords)) return;
-
-    // Recursively check coordinate arrays.
-    function checkCoordList(list) {
-      for (var i = 0; i < list.length; i++) {
-        var coord = list[i];
-
-        if (typeof coord === 'number') {
-          // Check finite and within bounds.
-          if (!isFinite(coord)) return 'Feature at index ' + featureIndex + ': coordinate value is not a finite number';
-
-          // Longitude: -180 to 180, Latitude: -90 to 90.
-          // Assuming [longitude, latitude] order (standard GeoJSON).
-          if (i === 0 && (coord < -180 || coord > 180)) return 'Feature at index ' + featureIndex + ': longitude out of range (' + coord + ')';
-          if (i === 1 && (coord < -90 || coord > 90)) return 'Feature at index ' + featureIndex + ': latitude out of range (' + coord + ')';
-        } else if (Array.isArray(coord)) {
-          checkCoordList(coord);
-        }
-      }
+    if (!Array.isArray(coords)) {
+      return 'Feature at index ' + featureIndex + ' has invalid coordinates';
     }
 
-    checkCoordList(coords);
+    function checkPosition(position) {
+      if (!Array.isArray(position) || position.length < 2) {
+        return 'Feature at index ' + featureIndex + ' has an invalid coordinate position';
+      }
+
+      for (var i = 0; i < position.length; i++) {
+        if (typeof position[i] !== 'number' || !isFinite(position[i])) {
+          return 'Feature at index ' + featureIndex + ': coordinate value is not a finite number';
+        }
+      }
+
+      if (position[0] < -180 || position[0] > 180) {
+        return 'Feature at index ' + featureIndex + ': longitude out of range (' + position[0] + ')';
+      }
+      if (position[1] < -90 || position[1] > 90) {
+        return 'Feature at index ' + featureIndex + ': latitude out of range (' + position[1] + ')';
+      }
+      return null;
+    }
+
+    function checkValue(value) {
+      if (!Array.isArray(value)) return null;
+      if (value.length > 0 && typeof value[0] === 'number') {
+        return checkPosition(value);
+      }
+      for (var i = 0; i < value.length; i++) {
+        var error = checkValue(value[i]);
+        if (error) return error;
+      }
+      return null;
+    }
+
+    return checkValue(coords);
   }
 
   // ---------- Geometry splitting ------------------------------------------
