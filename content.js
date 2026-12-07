@@ -300,9 +300,6 @@
     var requestId = payload.requestId || generateRequestId();
     var runOverlayProbe = payload.runOverlayProbe === true;
 
-    // Inject the diagnostics module (main-world).
-    injectDiagnosticsModule();
-
     var pageType = '/unknown';
     var path = window.location.pathname;
 
@@ -312,30 +309,18 @@
       pageType = 'tour_edit';
     }
 
-    // Try to run diagnostics via the injected module (main-world, full capability).
-    if (window.__komootOverlayDiagnostics && window.__komootOverlayDiagnostics.run) {
-      try {
-        var report = window.__komootOverlayDiagnostics.run({ runOverlayProbe: runOverlayProbe });
-
-        // Handle async reports (Promise).
-        if (report && typeof report.then === 'function') {
-          report.then(function (fullReport) {
-            sendResponse({ success: true, requestId: requestId, pageType: fullReport.pageType, checks: fullReport.checks, completedAt: fullReport.completedAt });
-          }).catch(function (err) {
-            sendResponse({ success: false, error: 'Diagnostics failed: ' + err.message });
-          });
-        } else {
-          sendResponse({ success: true, requestId: requestId, pageType: report.pageType, checks: report.checks, completedAt: report.completedAt });
-        }
-
-      } catch (err) {
-        sendResponse({ success: false, error: 'Diagnostics module error: ' + err.message });
-      }
-
-    } else {
-      // Fallback: run simplified diagnostics from content script.
+    sendToMainWorld('runDiagnostics', { runOverlayProbe: runOverlayProbe }).then(function (response) {
+      var report = response.payload || {};
+      sendResponse({
+        success: true,
+        requestId: requestId,
+        pageType: report.pageType || pageType,
+        checks: report.checks || {},
+        completedAt: report.completedAt || Date.now()
+      });
+    }).catch(function (err) {
       sendFallbackDiagnostics(runOverlayProbe, pageType, sendResponse);
-    }
+    });
 
     return true;
   }

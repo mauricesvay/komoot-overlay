@@ -321,8 +321,8 @@
         setTimeout(function () { map.off('style.load', onStyleLoad); }, 100);
 
         return {
-          result: detected ? 'pass' : 'pass', // style.load event exists (detected may be false if no reload has happened yet).
-          detail: 'Map supports style.load events; overlay reapplication should work after map style changes'
+          result: typeof map.once === 'function' ? 'pass' : 'inconclusive',
+          detail: 'Map supports style.load listeners; a reload was not observed during this run'
         };
 
       } catch (err) {
@@ -339,5 +339,37 @@
   window.__komootOverlayDiagnostics = {
     run: runDiagnostics
   };
+
+  document.addEventListener('komootOverlay:request', function (event) {
+    var detail = event.detail;
+    if (!detail || detail.action !== 'runDiagnostics') return;
+
+    var options = detail.payload || {};
+    var report;
+    try {
+      report = runDiagnostics(options);
+    } catch (err) {
+      document.dispatchEvent(new CustomEvent('komootOverlay:response', {
+        bubbles: true,
+        detail: {
+          requestId: detail.requestId,
+          success: false,
+          payload: {},
+          error: err && err.message ? err.message : 'Diagnostics failed'
+        }
+      }));
+      return;
+    }
+
+    document.dispatchEvent(new CustomEvent('komootOverlay:response', {
+      bubbles: true,
+      detail: {
+        requestId: detail.requestId,
+        success: true,
+        payload: report,
+        error: null
+      }
+    }));
+  });
 
 })();
