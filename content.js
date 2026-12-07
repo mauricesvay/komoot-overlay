@@ -30,6 +30,8 @@
   /** Maximum number of requests to keep in the queue before giving up. */
   var MAX_PENDING_REQUESTS = 50;
 
+  var persistedTabId = null;
+
   // ---------- Main-world bridge injection ---------------------------------
 
   /**
@@ -216,6 +218,7 @@
             geojson: geojson,
             config: config
           };
+          persistActiveOverlays();
           var featureCount = geojson.features ? geojson.features.length : 0;
           sendResponse({ success: true, layerId: layerId, featureCount: featureCount });
           dispatchToPopup({ type: 'LAYER_STATUS', payload: { layerId: layerId, status: 'loaded', featureCount: featureCount } });
@@ -248,6 +251,7 @@
       for (var i = 0; i < activeOverlays[layerId].layers.length; i++) {
         activeOverlays[layerId].layers[i].visible = visible;
       }
+      persistActiveOverlays();
       sendResponse({ success: true, layerId: layerId });
     }).catch(function (err) {
       sendResponse({ success: false, error: err.message });
@@ -265,6 +269,7 @@
 
     sendToMainWorld('removeOverlay', { layerId: layerId }).then(function () {
       delete activeOverlays[layerId];
+      persistActiveOverlays();
       sendResponse({ success: true, layerId: layerId });
       dispatchToPopup({ type: 'LAYER_REMOVED', payload: { layerId: layerId } });
     }).catch(function (err) {
@@ -615,6 +620,66 @@
     }
   }
 
+  function getPersistedTabKey(callback) {
+    if (persistedTabId !== null) {
+      callback('komootOverlay_tab_' + persistedTabId);
+      return;
+    }
+    chrome.runtime.sendMessage({ type: 'GET_TAB_ID' }, function (response) {
+      if (!chrome.runtime.lastError && response && response.success && typeof response.tabId === 'number') {
+        persistedTabId = response.tabId;
+        callback('komootOverlay_tab_' + persistedTabId);
+      } else {
+        callback(null);
+      }
+    });
+  }
+
+  function persistActiveOverlays() {
+    getPersistedTabKey(function (key) {
+      if (!key) return;
+      var definitions = {};
+      for (var layerId in activeOverlays) {
+        if (activeOverlays.hasOwnProperty(layerId)) {
+          var overlay = activeOverlays[layerId];
+          definitions[layerId] = {
+            sourceId: overlay.sourceId,
+            layers: overlay.layers,
+            geojson: overlay.geojson,
+            config: overlay.config
+          };
+        }
+      }
+      chrome.storage.local.set({ [key]: JSON.stringify(definitions) });
+    });
+  }
+
+  function restorePersistedOverlays() {
+    getPersistedTabKey(function (key) {
+      if (!key) return;
+      chrome.storage.local.get([key], function (result) {
+        if (chrome.runtime.lastError || !result[key]) return;
+        try {
+          var definitions = JSON.parse(result[key]);
+          getAdapterOrCreate(function (adapter) {
+            if (!adapter) return;
+            for (var layerId in definitions) {
+              if (!definitions.hasOwnProperty(layerId)) continue;
+              var overlay = definitions[layerId];
+              activeOverlays[layerId] = overlay;
+              sendToMainWorld('applyOverlay', {
+                layerId: layerId,
+                sourceId: overlay.sourceId,
+                geojson: overlay.geojson,
+                layers: overlay.layers
+              });
+            }
+          });
+        } catch (_) {}
+      });
+    });
+  }
+
   // ---------- SPA navigation handling -------------------------------------
 
   /** Handle SPA navigation: reapply all active overlays. */
@@ -642,6 +707,7 @@
   // ---------- Initialization ----------------------------------------------
 
   function init() {
+    restorePersistedOverlays();
     // Set up event listeners for bridge responses.
     setupMainWorldEventListener();
 

@@ -288,6 +288,10 @@
         handleGetParisStatus(sendResponse);
         return true;
 
+      case 'GET_TAB_ID':
+        sendResponse({ success: true, tabId: sender.tab ? sender.tab.id : null });
+        return false;
+
       case 'FETCH_URL_GEOJSON':
         handleFetchUrlGeoJSON(message.payload, sendResponse);
         return true; // Async response.
@@ -422,9 +426,8 @@
 
   // ---------- Cleanup on extension uninstall/reload -----------------------
 
-  chrome.runtime.onSuspend.addListener(function () {
-    // Clear any active alarms on suspend.
-    chrome.alarms.clearAll();
+  chrome.tabs.onRemoved.addListener(function (tabId) {
+    chrome.storage.local.remove('komootOverlay_tab_' + tabId);
   });
 
   // ---------- Initialize --------------------------------------------------
