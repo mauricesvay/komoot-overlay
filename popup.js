@@ -171,7 +171,7 @@
 
   /** Fetch a URL via the service worker and load the result as GeoJSON. */
   function fetchUrlAndLoad(url) {
-    chrome.runtime.sendMessage({ type: 'FETCH_URL_GEOJSON', url: url }, function (response) {
+    chrome.runtime.sendMessage({ type: 'FETCH_URL_GEOJSON', payload: { url: url } }, function (response) {
       if (!chrome.runtime.lastError) {
         if (response && response.success && response.geojson) {
           loadGeoJSONIntoTab(response.geojson, { url: url });
