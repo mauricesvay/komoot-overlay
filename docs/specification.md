@@ -157,7 +157,8 @@ The popup opens when the user clicks the extension icon:
 │  ○ Paris roadworks          │  ← built-in preset, off by default
 │    68 active records        │
 │    Updated 07 Dec 2026     │
-│    [Refresh] [Details]      │
+│    [Refresh]                │
+│    Source: data.paris.fr    │
 ├─────────────────────────────┤
 │  Layer Settings             │  ← collapsible section
 │    Line Color:   [pink]     │  ← color picker

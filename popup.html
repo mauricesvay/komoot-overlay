@@ -38,7 +38,10 @@
       </label>
       <div class="paris-actions">
         <button id="paris-refresh-btn" class="btn btn-small">Refresh</button>
-        <button id="paris-details-btn" class="btn btn-small">Details</button>
+      </div>
+      <div id="paris-attribution" class="attribution">
+        Source: <a href="https://opendata.paris.fr" target="_blank" rel="noopener">data.paris.fr</a> —
+        <a href="https://opendata.paris.fr/explore/v2.1/catalog/datasets/chantiers-perturbants/" target="_blank" rel="noopener">Open License (OdBL)</a>
       </div>
     </section>
 
@@ -85,19 +88,6 @@
       </label>
       <div id="diagnostics-result" class="status-text" style="display:none;"></div>
     </footer>
-
-    <!-- Paris Details Modal -->
-    <div id="paris-modal" class="modal" style="display:none;">
-      <div class="modal-content">
-        <span id="paris-modal-close" class="modal-close">&times;</span>
-        <h2 id="paris-modal-title">Paris Roadworks Details</h2>
-        <div id="paris-legend" class="legend"></div>
-        <div id="paris-attribution" class="attribution">
-          Source: <a href="https://opendata.paris.fr" target="_blank" rel="noopener">data.paris.fr</a> — 
-          <a href="https://opendata.paris.fr/explore/v2.1/catalog/datasets/chantiers-perturbants/" target="_blank" rel="noopener">Open License (OdBL)</a>
-        </div>
-      </div>
-    </div>
 
     <!-- Feature Tooltip -->
     <div id="feature-tooltip" class="tooltip" style="display:none;"></div>

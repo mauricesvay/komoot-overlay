@@ -18,7 +18,6 @@
   var parisToggle = document.getElementById('paris-toggle');
   var parisInfo = document.getElementById('paris-info');
   var parisRefreshBtn = document.getElementById('paris-refresh-btn');
-  var parisDetailsBtn = document.getElementById('paris-details-btn');
   var parisDateFilter = document.getElementById('paris-date-filter');
 
   var lineColorPick = document.getElementById('line-color-pick');
@@ -35,9 +34,6 @@
   var diagnosticsBtn = document.getElementById('diagnostics-btn');
   var diagnosticsProbeCheckbox = document.getElementById('diagnostics-probe-checkbox');
   var diagnosticsResultEl = document.getElementById('diagnostics-result');
-
-  var parisModal = document.getElementById('paris-modal');
-  var parisModalClose = document.getElementById('paris-modal-close');
 
   // ---------- State -------------------------------------------------------
 
@@ -88,7 +84,6 @@
 
     // Paris actions.
     parisRefreshBtn.addEventListener('click', refreshParisData);
-    parisDetailsBtn.addEventListener('click', showParishDetailsModal);
     parisDateFilter.addEventListener('change', function () {
       userPreferences.parisDateFilter = parisDateFilter.checked;
       saveUserPreferences();
@@ -112,11 +107,6 @@
     // Diagnostics.
     diagnosticsBtn.addEventListener('click', runDiagnostics);
 
-    // Paris modal close.
-    parisModalClose.addEventListener('click', hideParishDetailsModal);
-
-    // Close modal when clicking outside.
-    parisModal.addEventListener('click', function (event) { if (event.target === parisModal) hideParishDetailsModal(); });
   }
 
   // ---------- File handling -----------------------------------------------
@@ -377,44 +367,6 @@
         }
       });
     });
-  }
-
-  // ---------- Paris details modal -----------------------------------------
-
-  /** Show the Paris roadworks details modal with legend. */
-  function showParishDetailsModal() {
-    var legendEl = document.getElementById('paris-legend');
-
-    // Build a legend based on impact_circulation or niveau_perturbation values.
-    var colors = {
-      'Très perturbé': '#ef4444',
-      'Perturbé': '#f59e0b',
-      'Peu perturbé': '#22c55e',
-      'Information': '#3b82f6'
-    };
-
-    var html = '<h3 style="font-size:12px;margin-bottom:6px;">Impact Colors</h3>';
-
-    for (var level in colors) {
-      html += '<div class="legend-item"><span class="legend-color" style="background:' + colors[level] + '"></span>' + escapeHtml(level) + '</div>';
-    }
-
-    legendEl.innerHTML = html;
-
-    // Update attribution with source info.
-    var attrEl = document.getElementById('paris-attribution');
-    if (parisStatus.featureCount > 0) {
-      attrEl.innerHTML = 'Source: <a href="https://opendata.paris.fr" target="_blank" rel="noopener">data.paris.fr</a> — <a href="https://opendata.paris.fr/explore/v2.1/catalog/datasets/chantiers-perturbants/" target="_blank" rel="noopener">Open License (OdBL)</a> — ' + parisStatus.featureCount + ' active records';
-    } else {
-      attrEl.innerHTML = 'Source: <a href="https://opendata.paris.fr" target="_blank" rel="noopener">data.paris.fr</a> — <a href="https://opendata.paris.fr/explore/v2.1/catalog/datasets/chantiers-perturbants/" target="_blank" rel="noopener">Open License (OdBL)</a> — No active records';
-    }
-
-    parisModal.style.display = 'flex';
-  }
-
-  /** Hide the Paris roadworks details modal. */
-  function hideParishDetailsModal() {
-    parisModal.style.display = 'none';
   }
 
   // ---------- Layer settings ----------------------------------------------
