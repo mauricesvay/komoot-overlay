@@ -65,7 +65,10 @@
   /** Wire up all event listeners on DOM elements. */
   function wireEventListeners() {
     // File picker.
-    filePickerBtn.addEventListener('click', function () { geojsonFileInput.click(); });
+    filePickerBtn.addEventListener('click', function () {
+      updateStatus('Choose a GeoJSON file...');
+      geojsonFileInput.click();
+    });
     geojsonFileInput.addEventListener('change', handleFilePick);
 
     // URL input.
@@ -116,9 +119,11 @@
   function handleFilePick() {
     var file = geojsonFileInput.files[0];
 
-    if (!file) return;
+    if (!file) {
+      updateStatus('No file selected.');
+      return;
+    }
 
-    // Read the file content.
     var reader = new FileReader();
 
     reader.onload = function (event) {
@@ -132,26 +137,39 @@
           return;
         }
 
-        // Send to active tab's content script.
+        updateStatus('Sending ' + file.name + ' to Komoot...');
         loadGeoJSONIntoTab(geojson, { name: file.name });
 
       } catch (err) {
-        updateStatus('Failed to parse file: ' + err.message);
+        updateStatus('Could not process file: ' + err.message);
+      } finally {
+        geojsonFileInput.value = '';
       }
-
-      // Reset the file input so the same file can be picked again.
-      geojsonFileInput.value = '';
     };
 
-    reader.onerror = function () { updateStatus('Failed to read file: ' + reader.error); };
+    reader.onerror = function () {
+      updateStatus('Failed to read file: ' + (reader.error ? reader.error.message : 'Unknown file read error'));
+      geojsonFileInput.value = '';
+    };
+    reader.onabort = function () {
+      updateStatus('File reading was cancelled.');
+      geojsonFileInput.value = '';
+    };
 
     // Enforce a size limit (5 MB for local files).
     if (file.size > 5 * 1024 * 1024) {
       updateStatus('File too large (max 5 MB). ' + file.name + ' is ' + formatFileSize(file.size));
+      geojsonFileInput.value = '';
       return;
     }
 
-    reader.readAsText(file);
+    updateStatus('Reading ' + file.name + '...');
+    try {
+      reader.readAsText(file);
+    } catch (err) {
+      updateStatus('Failed to read file: ' + err.message);
+      geojsonFileInput.value = '';
+    }
   }
 
   /** Handle a URL entered in the text input. */
@@ -194,7 +212,14 @@
   /** Send a GeoJSON FeatureCollection to the active tab's content script. */
   function loadGeoJSONIntoTab(geojson, sourceInfo) {
     chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
-      if (!tabs || tabs.length === 0) { updateStatus('No active tab found'); return; }
+      if (chrome.runtime.lastError) {
+        updateStatus('Could not find the active tab: ' + chrome.runtime.lastError.message);
+        return;
+      }
+      if (!tabs || tabs.length === 0) {
+        updateStatus('No active tab found.');
+        return;
+      }
 
       var layerId = 'user-' + Date.now().toString(36);
 
@@ -202,16 +227,14 @@
       config.visible = true;
 
       chrome.tabs.sendMessage(tabs[0].id, { type: 'LOAD_GEOJSON', payload: { layerId: layerId, geojson: geojson, config: config } }, function (response) {
-        if (!chrome.runtime.lastError) {
-          if (response && response.success) {
-            currentLayerId = layerId;
-            setOverlayToggleState(true);
-            updateStatus(response.featureCount + ' features loaded from ' + (sourceInfo.name || sourceInfo.url || 'data'));
-          } else {
-            updateStatus('Failed to load: ' + (response && response.error ? response.error : chrome.runtime.lastError.message));
-          }
-        } else {
+        if (chrome.runtime.lastError) {
           updateStatus('Could not reach the tab: ' + chrome.runtime.lastError.message);
+        } else if (response && response.success) {
+          currentLayerId = layerId;
+          setOverlayToggleState(true);
+          updateStatus(response.featureCount + ' features loaded from ' + (sourceInfo.name || sourceInfo.url || 'data'));
+        } else {
+          updateStatus('Failed to load: ' + (response && response.error ? response.error : 'No response from the page script'));
         }
       });
     });
