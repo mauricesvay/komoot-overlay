@@ -272,6 +272,9 @@
     sendToMainWorld('removeOverlay', { layerId: layerId }).then(function () {
       delete activeOverlays[layerId];
       persistActiveOverlays();
+      if (Object.keys(activeOverlays).length === 0 && typeof navigateCleanup === 'function') {
+        navigateCleanup();
+      }
       sendResponse({ success: true, layerId: layerId });
       dispatchToPopup({ type: 'LAYER_REMOVED', payload: { layerId: layerId } });
     }).catch(function (err) {
@@ -675,8 +678,9 @@
     setupPopupListener();
 
     // Handle SPA navigation (pushState, popstate, body mutations).
+    var navigateCleanup = null;
     if (window.__komootOverlayBridge && window.__komootOverlayBridge.observeNavigation) {
-      window.__komootOverlayBridge.observeNavigation(handleNavigation);
+      navigateCleanup = window.__komootOverlayBridge.observeNavigation(handleNavigation);
     }
 
     // Also watch for style.load events to reapply overlays.
