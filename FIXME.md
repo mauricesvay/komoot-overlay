@@ -28,13 +28,13 @@ The extension detects the current Komoot map, adds GeoJSON sources and layers ab
 
 ---
 
-## 2. Memory leak: 1-second map instance polling never stops (`page-world.js:L774-783`)
+## 2. Memory leak: 1-second map instance polling never stops (`page-world.js:L783-795`) — **FIXED**
 
 **What this is:** A `setInterval` calls `findMapInstance()` every second to detect when Komoot swaps its map instance, and reapplies overlays if needed.
 
-**Problem:** There is no `clearInterval` anywhere. This timer runs for the entire lifetime of every Komoot tab, even when no overlays are active and the popup is closed.
+**Problem:** There was no `clearInterval` anywhere. This timer ran for the entire lifetime of every Komoot tab, even when no overlays were active and the popup was closed.
 
-**Fix:** Store the interval ID in a variable and clear it when `currentAdapter` is reset (for example, after the 60-poll timeout in `content.js:poll` gives up). Or limit it to fire only for the first 2 minutes after page load, when Komoot is most likely to swap its map instance.
+**Fix:** Store the interval ID in `mapInstanceInterval` and clear it when `currentAdapter` is reset (when all overlays are removed via `removeOverlay`). The interval now stops when no overlays remain active.
 
 **If we skip it:** Each open Komoot tab burns a timer for its entire lifetime. On a power user with 20+ tabs, this adds up to 20 idle timers firing forever. Negligible CPU impact but unnecessary resource use.
 
@@ -76,7 +76,7 @@ The extension detects the current Komoot map, adds GeoJSON sources and layers ab
 
 ---
 
-## Verdict: Ship after fixing 1, 3 (or remove the MutationObserver), and optionally 5.
+## Verdict: Ship after fixing 1, 3 (or remove the MutationObserver), and optionally 5. (2 is now fixed.)
 
 ## Lean: -100 lines possible.
 - The MutationObserver in `page-world.js` (lines 543–573) is redundant with the existing 1-second polling and SPA navigation handler. Removing it eliminates both findings 2 and 3 simultaneously, since the polling interval (finding 2) is already tracked and can be bounded.

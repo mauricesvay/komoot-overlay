@@ -438,6 +438,14 @@
   /** The currently discovered map adapter, or null. */
   var currentAdapter = null;
 
+  /** Interval ID for periodic map-instance discovery. Cleared when the adapter is removed. */
+  var mapInstanceInterval = null;
+
+  /** Clear the periodic map-instance polling interval. */
+  function clearMapInstancePolling() {
+    if (mapInstanceInterval !== null) { clearInterval(mapInstanceInterval); mapInstanceInterval = null; }
+  }
+
   /** Whether we are actively trying to find the map. */
   var isSearching = false;
 
@@ -742,6 +750,7 @@
           currentAdapter.removeSource(definition.sourceId);
           delete activeOverlayDefinitions[payload.layerId];
         }
+        if (!currentAdapter) { clearMapInstancePolling(); }
         dispatchBridgeResponse(requestId, { removed: true });
         return;
       }
@@ -776,7 +785,7 @@
   });
 
   var lastObservedMap = currentAdapter ? currentAdapter._getMap() : null;
-  setInterval(function () {
+  mapInstanceInterval = setInterval(function () {
     var discovered = findMapInstance();
     if (!discovered) return;
     if (discovered !== lastObservedMap) {
