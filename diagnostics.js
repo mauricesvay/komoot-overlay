@@ -35,17 +35,20 @@
     // Check 2: Map-library identification evidence.
     report.checks.mapLibrary = detectMapLibrary();
 
-    // Check 3: Main-world bridge responds with a usable map handle.
+    // Check 3: Read-only clues for locating a supported integration surface.
+    report.checks.discoveryHints = detectDiscoveryHints();
+
+    // Check 4: Main-world bridge responds with a usable map handle.
     report.checks.bridgeHandle = detectBridgeHandle();
 
-    // Check 4: Optional overlay probe (only if explicitly enabled).
+    // Check 5: Optional overlay probe (only if explicitly enabled).
     report.checks.overlayProbe = { result: 'skipped', detail: '' };
 
     if (options.runOverlayProbe === true) {
       report.checks.overlayProbe = runOverlayProbe();
     }
 
-    // Check 5: Style reload detection (passive observation only).
+    // Check 6: Style reload detection (passive observation only).
     report.checks.styleReloadDetection = detectStyleReload();
 
     return report;
@@ -186,6 +189,103 @@
     }
 
     return { result: 'fail', detail: 'No mapboxgl/maplibregl global or matching scripts found.', library: null, version: null, apiConfirmed: false };
+  }
+
+  // ---------- Read-only map discovery hints -------------------------------
+
+  /** Gather sanitized page clues without traversing objects or patching functions. */
+  function detectDiscoveryHints() {
+    function sanitizeHintToken(value) {
+      return String(value)
+        .replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, '[id]')
+        .replace(/[0-9]{4,}/g, '[id]');
+    }
+
+    var globalCandidates = [];
+    var globalNames = Object.getOwnPropertyNames(window);
+
+    for (var i = 0; i < globalNames.length; i++) {
+      var name = globalNames[i];
+      if (!/map|mapbox|maplibre|webgl/i.test(name)) continue;
+
+      try {
+        var descriptor = Object.getOwnPropertyDescriptor(window, name);
+        if (!descriptor) continue;
+
+        var valueType = Object.prototype.hasOwnProperty.call(descriptor, 'value')
+          ? typeof descriptor.value
+          : 'accessor';
+        globalCandidates.push(sanitizeHintToken(name) + ':' + valueType);
+      } catch (_) {
+        globalCandidates.push(sanitizeHintToken(name) + ':unavailable');
+      }
+    }
+
+    var scriptAssets = [];
+    function addScriptAsset(src) {
+      if (!src) return;
+
+      try {
+        var url = new URL(src, window.location.href);
+        var filename = url.pathname.split('/').pop();
+        if (!filename) return;
+
+        var asset = url.origin + '/' + sanitizeHintToken(filename);
+        if (scriptAssets.indexOf(asset) === -1) scriptAssets.push(asset);
+      } catch (_) {
+        // Ignore invalid resource URLs; never include the raw value in the report.
+      }
+    }
+
+    var scripts = document.querySelectorAll('script[src]');
+    for (var j = 0; j < scripts.length; j++) {
+      addScriptAsset(scripts[j].getAttribute('src'));
+    }
+
+    if (window.performance && typeof window.performance.getEntriesByType === 'function') {
+      var resources = window.performance.getEntriesByType('resource');
+      for (var resourceIndex = 0; resourceIndex < resources.length; resourceIndex++) {
+        if (resources[resourceIndex].initiatorType === 'script') {
+          addScriptAsset(resources[resourceIndex].name);
+        }
+      }
+    }
+
+    var canvasAncestors = [];
+    var mapCanvases = document.querySelectorAll('canvas.mapboxgl-canvas, canvas.maplibregl-canvas');
+    var node = mapCanvases.length > 0 ? mapCanvases[0] : null;
+
+    for (var depth = 0; node && depth < 6; depth++, node = node.parentElement) {
+      var classes = [];
+      if (node.classList) {
+        for (var classIndex = 0; classIndex < node.classList.length && classes.length < 4; classIndex++) {
+          var className = node.classList[classIndex];
+          if (/^[A-Za-z0-9_-]{1,60}$/.test(className)) classes.push(sanitizeHintToken(className));
+        }
+      }
+      canvasAncestors.push(node.tagName.toLowerCase() + (classes.length ? '.' + classes.join('.') : ''));
+    }
+
+    var visibleGlobalCandidates = globalCandidates.slice(0, 15);
+    var visibleScriptAssets = scriptAssets.slice(0, 12);
+    var detail = 'Window globals (name/type only): ' +
+      (visibleGlobalCandidates.join(', ') || 'none') +
+      (globalCandidates.length > visibleGlobalCandidates.length ? ', +' + (globalCandidates.length - visibleGlobalCandidates.length) + ' more' : '') +
+      '; script assets (origin/filename): ' +
+      (visibleScriptAssets.join(', ') || 'none') +
+      (scriptAssets.length > visibleScriptAssets.length ? ', +' + (scriptAssets.length - visibleScriptAssets.length) + ' more' : '') +
+      '; canvas ancestry (tag/class only): ' +
+      (canvasAncestors.join(' > ') || 'no recognized map canvas');
+
+    return {
+      result: 'inconclusive',
+      detail: detail,
+      globalCandidates: visibleGlobalCandidates,
+      globalCandidateCount: globalCandidates.length,
+      scriptAssets: visibleScriptAssets,
+      scriptAssetCount: scriptAssets.length,
+      canvasAncestors: canvasAncestors
+    };
   }
 
   // ---------- Bridge handle detection -------------------------------------
