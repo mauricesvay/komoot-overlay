@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "Komoot GeoJSON Overlay",
+  "version": "1.0.0",
+  "description": "Display geographic overlays on Komoot maps using GeoJSON data.",
+  "icons": {
+    "16": "icons/icon16.svg",
+    "48": "icons/icon48.svg",
+    "128": "icons/icon128.svg"
+  },
+  "permissions": ["activeTab", "storage", "alarms"],
+  "host_permissions": [
+    "https://www.komoot.com/*",
+    "https://opendata.paris.fr/*"
+  ],
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.komoot.com/plan", "https://www.komoot.com/tour/*/edit"],
+      "js": ["content.js"],
+      "css": [],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "background": {
+    "service_worker": "service-worker.js"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  }
+}
