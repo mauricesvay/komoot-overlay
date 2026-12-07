@@ -349,7 +349,8 @@
 
     var attempts = 0;
     (function poll() {
-      if (attempts >= 60) {
+      if (attempts >= 20) {
+        dispatchToPopup({ type: 'MAP_NOT_FOUND', payload: {} });
         callback(null);
         return;
       }
