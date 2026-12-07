@@ -1,0 +1,349 @@
+/**
+ * service-worker.js — Background service worker for the Komoot GeoJSON Overlay.
+ *
+ * Handles Paris roadworks data fetching, caching (localStorage via storage API),
+ * once-per-day refresh scheduling, and message routing between popup and tabs.
+ */
+
+(function () {
+  'use strict';
+
+  // ---------- Constants ---------------------------------------------------
+
+  var PARIS_DATA_URL = 'https://opendata.paris.fr/api/explore/v2.1/catalog/datasets/chantiers-perturbants/exports/geojson?limit=-1';
+  var CACHE_KEY = 'paris_data_cache';
+  var METADATA_KEY = 'paris_data_metadata';
+  var CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000; // 24 hours.
+  var MAX_RESPONSE_SIZE = 50 * 1024 * 1024; // 50 MB response size limit.
+
+  // Maximum features to accept from the Paris dataset (performance safeguard).
+  var MAX_FEATURES = 50000;
+
+  // ---------- Paris data fetching -----------------------------------------
+
+  /**
+   * Fetch the latest Paris roadworks data from the Opendatasoft export.
+   *
+   * @returns {Promise<object>} A validated GeoJSON FeatureCollection or null on error.
+   */
+  function fetchParisData() {
+    return fetch(PARIS_DATA_URL, { signal: AbortSignal.timeout(30000) })
+      .then(function (response) {
+        if (!response.ok) throw new Error('Network response was not ok: ' + response.status);
+
+        // Check content length before reading body.
+        var contentLength = parseInt(response.headers.get('content-length'), 10);
+        if (contentLength > MAX_RESPONSE_SIZE) {
+          throw new Error('Response exceeds size limit of ' + (MAX_RESPONSE_SIZE / 1024 / 1024) + ' MB');
+        }
+
+        return response.text().then(function (text) {
+          // Check actual size.
+          if (text.length > MAX_RESPONSE_SIZE) {
+            throw new Error('Response exceeds size limit of ' + (MAX_RESPONSE_SIZE / 1024 / 1024) + ' MB');
+          }
+
+          return parseAndValidateParisData(text);
+        });
+      })
+      .catch(function (err) {
+        console.warn('[komoot-overlay] Paris data fetch failed:', err.message);
+        throw err;
+      });
+  }
+
+  /** Parse and validate Paris GeoJSON, applying default filters. */
+  function parseAndValidateParisData(text) {
+    var geojson;
+
+    try {
+      geojson = JSON.parse(text);
+    } catch (err) {
+      throw new Error('Failed to parse GeoJSON: ' + err.message);
+    }
+
+    if (!geojson || !Array.isArray(geojson.features)) {
+      throw new Error('Invalid GeoJSON: expected a FeatureCollection with features array');
+    }
+
+    // Filter to active records by default (statut = "En cours").
+    var filteredFeatures = geojson.features.filter(function (feature) {
+      if (!feature.properties) return false;
+
+      var statut = feature.properties.statut || '';
+      // Accept "En cours" (active) status by default.
+      return statut === 'En cours';
+    });
+
+    // Apply date filter: records where today falls between date_debut and date_fin.
+    var today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    filteredFeatures = filteredFeatures.filter(function (feature) {
+      if (!feature.properties) return true;
+
+      var dateDebut = parseDateProperty(feature.properties.date_debut);
+      var dateFin = parseDateProperty(feature.properties.date_fin);
+
+      // If both dates exist, check that today falls within the range.
+      if (dateDebut && dateFin) {
+        return !((today < dateDebut) || (today > dateFin));
+      }
+
+      // If only one date exists, accept the record.
+      return true;
+    });
+
+    // Enforce feature limit for performance.
+    if (filteredFeatures.length > MAX_FEATURES) {
+      console.warn('[komoot-overlay] Paris data exceeds feature limit: ' + filteredFeatures.length + ', capping at ' + MAX_FEATURES);
+      filteredFeatures = filteredFeatures.slice(0, MAX_FEATURES);
+    }
+
+    return { type: 'FeatureCollection', features: filteredFeatures };
+  }
+
+  /** Parse a date property string to a Date object, handling null/invalid values. */
+  function parseDateProperty(value) {
+    if (!value || typeof value !== 'string') return null;
+
+    try {
+      var parsed = new Date(value);
+      return isNaN(parsed.getTime()) ? null : parsed;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ---------- Caching -----------------------------------------------------
+
+  /** Save Paris data to local storage with metadata. */
+  function cacheParisData(geojson) {
+    var metadata = {
+      fetchedAt: Date.now(),
+      featureCount: geojson.features ? geojson.features.length : 0,
+      stale: false,
+      error: null
+    };
+
+    try {
+      chrome.storage.local.set({
+        [CACHE_KEY]: JSON.stringify(geojson),
+        [METADATA_KEY]: JSON.stringify(metadata)
+      });
+    } catch (err) {
+      console.warn('[komoot-overlay] Failed to cache Paris data:', err.message);
+    }
+  }
+
+  /** Retrieve cached Paris data, or null if not available. */
+  function getCachedParisData() {
+    return new Promise(function (resolve) {
+      chrome.storage.local.get([CACHE_KEY, METADATA_KEY], function (result) {
+        var cacheStr = result[CACHE_KEY];
+        var metadataStr = result[METADATA_KEY];
+
+        if (!cacheStr || !metadataStr) {
+          resolve({ data: null, metadata: null });
+          return;
+        }
+
+        try {
+          var geojson = JSON.parse(cacheStr);
+          var metadata = JSON.parse(metadataStr);
+
+          // Check if cache is stale.
+          var now = Date.now();
+          metadata.stale = (now - metadata.fetchedAt) > CACHE_MAX_AGE_MS;
+
+          resolve({ data: geojson, metadata: metadata });
+        } catch (err) {
+          console.warn('[komoot-overlay] Failed to parse cached data:', err.message);
+          resolve({ data: null, metadata: null });
+        }
+      });
+    });
+  }
+
+  /** Clear the Paris data cache. */
+  function clearParisCache() {
+    chrome.storage.local.remove([CACHE_KEY, METADATA_KEY]);
+  }
+
+  // ---------- Service worker lifecycle ------------------------------------
+
+  /** Handle extension installation: schedule the first Paris data refresh. */
+  chrome.runtime.onInstalled.addListener(function (details) {
+    if (details.reason === 'install' || details.reason === 'update') {
+      scheduleParisRefresh();
+    }
+
+    // Wake up on extension install/update: refresh Paris data.
+    refreshParisData();
+  });
+
+  /** Handle alarms for scheduled Paris data refreshes. */
+  chrome.alarms.onAlarm.addListener(function (alarm) {
+    if (alarm.name === 'paris_refresh') {
+      refreshParisData();
+    }
+  });
+
+  /** Schedule a once-per-day Paris data refresh alarm. */
+  function scheduleParisRefresh() {
+    chrome.alarms.create('paris_refresh', { periodInMinutes: 1440 }); // Once per day.
+  }
+
+  /** Refresh Paris data: fetch, cache, and notify all popup listeners. */
+  function refreshParisData() {
+    fetchParisData()
+      .then(function (geojson) {
+        cacheParisData(geojson);
+
+        // Notify all popup listeners about the successful refresh.
+        notifyPopupListeners({ type: 'PARIS_DATA_STATUS', payload: { status: 'refreshed', featureCount: geojson.features.length, fetchedAt: Date.now(), stale: false } });
+
+        console.log('[komoot-overlay] Paris data refreshed: ' + geojson.features.length + ' features');
+      })
+      .catch(function (err) {
+        // Network failure: use cached data if available, mark it stale.
+        getCachedParisData().then(function (cached) {
+          var status = 'error';
+          var errorMessage = err.message;
+          var featureCount = 0;
+          var fetchedAt = null;
+
+          if (cached.data && cached.metadata) {
+            status = 'stale';
+            featureCount = cached.metadata.featureCount;
+            fetchedAt = cached.metadata.fetchedAt;
+            errorMessage = null; // Use cached data, don't report error.
+
+            notifyPopupListeners({ type: 'PARIS_DATA_STATUS', payload: { status: 'stale', featureCount: featureCount, fetchedAt: fetchedAt, stale: true } });
+          } else {
+            notifyPopupListeners({ type: 'PARIS_DATA_STATUS', payload: { status: 'error', error: errorMessage } });
+          }
+
+          console.warn('[komoot-overlay] Paris data refresh failed, status:', status, errorMessage || '(using cached)');
+        });
+      });
+  }
+
+  /** Notify all popup listeners about Paris data status. */
+  function notifyPopupListeners(message) {
+    // Notify all open popup windows via their runtime connections.
+    try {
+      chrome.storage.local.get([CACHE_KEY, METADATA_KEY], function (result) {
+        // Also broadcast to any tabs that have content scripts.
+        chrome.tabs.query({}, function (tabs) {
+          for (var i = 0; i < tabs.length; i++) {
+            var tab = tabs[i];
+            if (tab.url && /^https:\/\/www\.komoot\.com/.test(tab.url)) {
+              try {
+                chrome.tabs.sendMessage(tab.id, message, function () {
+                  // Ignore errors (tabs may not have the content script loaded).
+                });
+              } catch (_) {}
+            }
+          }
+        });
+      });
+    } catch (err) {
+      // Silently ignore errors during notification.
+    }
+  }
+
+  // ---------- Popup message routing ---------------------------------------
+
+  /** Handle messages from the popup UI. */
+  chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
+    // Only accept messages from our popup.
+    if (!sender || sender.id !== chrome.runtime.id) {
+      sendResponse({ success: false, error: 'Unauthorized sender' });
+      return false;
+    }
+
+    switch (message.type) {
+      case 'GET_PARIS_DATA':
+        handleGetParisData(message.payload, sendResponse);
+        return true; // Async response.
+
+      case 'REFRESH_PARIS_DATA':
+        refreshParisData();
+        sendResponse({ success: true });
+        return false;
+
+      case 'CLEAR_PARIS_CACHE':
+        clearParisCache();
+        sendResponse({ success: true });
+        return false;
+
+      case 'GET_PARIS_STATUS':
+        handleGetParisStatus(sendResponse);
+        return true;
+
+      default:
+        sendResponse({ success: false, error: 'Unknown message type' });
+        return false;
+    }
+  });
+
+  /** Handle a GET_PARIS_DATA request from the popup. */
+  function handleGetParisData(payload, sendResponse) {
+    var forceRefresh = payload && payload.forceRefresh === true;
+
+    if (forceRefresh) {
+      // Force a network refresh.
+      fetchParisData()
+        .then(function (geojson) {
+          cacheParisData(geojson);
+
+          // Notify popup of success.
+          chrome.runtime.sendMessage({ type: 'PARIS_DATA_STATUS', payload: { status: 'refreshed', featureCount: geojson.features.length, fetchedAt: Date.now(), stale: false } });
+          sendResponse({ success: true, geojson: geojson, featureCount: geojson.features.length, fetchedAt: Date.now() });
+        })
+        .catch(function (err) {
+          // Fall back to cached data.
+          getCachedParisData().then(function (cached) {
+            if (cached.data && cached.metadata) {
+              sendResponse({ success: true, geojson: cached.data, featureCount: cached.metadata.featureCount, fetchedAt: cached.metadata.fetchedAt, stale: true });
+            } else {
+              sendResponse({ success: false, error: err.message });
+            }
+          });
+        });
+
+      return true; // Async response.
+
+    } else {
+      // Return cached data (or null if not available).
+      getCachedParisData().then(function (cached) {
+        sendResponse({ success: true, geojson: cached.data, metadata: cached.metadata });
+      });
+
+      return true; // Async response.
+    }
+  }
+
+  /** Handle a GET_PARIS_STATUS request from the popup. */
+  function handleGetParisStatus(sendResponse) {
+    getCachedParisData().then(function (cached) {
+      sendResponse({ success: true, metadata: cached.metadata });
+    });
+
+    return true; // Async response.
+  }
+
+  // ---------- Cleanup on extension uninstall/reload -----------------------
+
+  chrome.runtime.onSuspend.addListener(function () {
+    // Clear any active alarms on suspend.
+    chrome.alarms.clearAll();
+  });
+
+  // ---------- Initialize --------------------------------------------------
+
+  // Schedule the initial Paris data refresh on install.
+  scheduleParisRefresh();
+
+})();
