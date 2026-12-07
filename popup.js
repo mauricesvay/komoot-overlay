@@ -44,11 +44,11 @@
   var currentLayerId = null;
   var parisStatus = { status: 'idle', featureCount: 0, fetchedAt: null };
   var userPreferences = {
-    lineColor: '#2c5f2d',
+    lineColor: '#ff1493',
     lineWidth: 2.5,
-    fillColor: '#2c5f2d',
+    fillColor: '#ff1493',
     fillOpacity: 30,
-    parisEnabled: true,
+    parisEnabled: false,
     parisDateFilter: false
   };
 

@@ -509,7 +509,7 @@
         source: 'komoot-overlay:source:' + layerId,
         paint: {
           'circle-radius': paintDefaults.circleRadius || 6,
-          'circle-color': paintDefaults.pointColor || '#f0ad4e',
+          'circle-color': paintDefaults.pointColor || '#ff1493',
           'circle-opacity': paintDefaults.pointOpacity !== undefined ? paintDefaults.pointOpacity : 0.9
         },
         visible: config.visible !== false
@@ -524,7 +524,7 @@
         type: 'line',
         source: 'komoot-overlay:source:' + layerId,
         paint: {
-          'line-color': paintDefaults.lineColor || '#2c5f2d',
+          'line-color': paintDefaults.lineColor || '#ff1493',
           'line-width': paintDefaults.lineWidth || 2.5,
           'line-opacity': paintDefaults.lineOpacity !== undefined ? paintDefaults.lineOpacity : 1.0
         },
@@ -541,7 +541,7 @@
         type: 'fill',
         source: 'komoot-overlay:source:' + layerId,
         paint: {
-          'fill-color': paintDefaults.fillColor || '#2c5f2d',
+          'fill-color': paintDefaults.fillColor || '#ff1493',
           'fill-opacity': paintDefaults.fillOpacity !== undefined ? paintDefaults.fillOpacity : 0.3
         },
         visible: config.visible !== false
@@ -552,7 +552,7 @@
         type: 'line',
         source: 'komoot-overlay:source:' + layerId,
         paint: {
-          'line-color': paintDefaults.lineColor || '#2c5f2d',
+          'line-color': paintDefaults.lineColor || '#ff1493',
           'line-width': paintDefaults.lineWidth || 1.5,
           'line-opacity': paintDefaults.lineOpacity !== undefined ? paintDefaults.lineOpacity : 0.7
         },

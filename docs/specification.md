@@ -154,15 +154,15 @@ The popup opens when the user clicks the extension icon:
 │  ▶ Or enter URL:            │  ← text input + "Load" button
 │    https://example.com/...  │
 ├─────────────────────────────┤
-│  ◉ Paris roadworks          │  ← built-in preset
+│  ○ Paris roadworks          │  ← built-in preset, off by default
 │    68 active records        │
 │    Updated 07 Dec 2026     │
 │    [Refresh] [Details]      │
 ├─────────────────────────────┤
 │  Layer Settings             │  ← collapsible section
-│    Line Color:   [red ]     │  ← color picker
+│    Line Color:   [pink]     │  ← color picker
 │    Line Width:   [3 px]     │  ← number slider
-│    Fill Color:   [blue ]    │  ← color picker
+│    Fill Color:   [pink]    │  ← color picker
 │    Fill Opacity: [60%]      │  ← number slider
 ├─────────────────────────────┤
 │  [● Overlay ON]  [○ OFF]   │  ← toggle buttons
