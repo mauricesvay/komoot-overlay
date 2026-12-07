@@ -173,26 +173,35 @@
       /** Add or update a GeoJSON source. */
       setSource: function (id, geojson) {
         try {
-          if (!map.addSource) return;
+          if (!map.addSource) throw new Error('Map does not support addSource');
 
           // If the source exists, update it. Otherwise add a new one.
           if (map.getSource) {
             var existing = map.getSource(id);
             if (existing) {
+              if (typeof existing.setData !== 'function') {
+                throw new Error('Existing source cannot be updated');
+              }
               existing.setData(geojson);
-              return;
+              return true;
             }
           }
 
           map.addSource(id, { type: 'geojson', data: geojson });
+          if (map.getSource && !map.getSource(id)) {
+            throw new Error('GeoJSON source was not created');
+          }
+          return true;
         } catch (err) {
           console.warn('[komoot-overlay] setSource error:', err.message);
+          throw err;
         }
       },
 
       /** Ensure that the given layers exist, creating or updating as needed. */
       ensureLayers: function (layers) {
         try {
+          if (!map.addLayer) throw new Error('Map does not support addLayer');
           for (var i = 0; i < layers.length; i++) {
             var layer = layers[i];
 
@@ -214,42 +223,54 @@
             if (map.addLayer) {
               map.addLayer(layer);
             }
+            if (map.getLayer && !map.getLayer(layer.id)) {
+              throw new Error('Layer was not created: ' + layer.id);
+            }
           }
+          return true;
         } catch (err) {
           console.warn('[komoot-overlay] ensureLayers error:', err.message);
+          throw err;
         }
       },
 
       /** Toggle visibility of a layer by ID. */
       setLayerVisibility: function (id, visible) {
         try {
-          if (!map.getLayer) return;
+          if (!map.getLayer || !map.setLayoutProperty) throw new Error('Map does not support layer visibility');
           var layer = map.getLayer(id);
           if (layer) {
             map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
+            return true;
           }
+          throw new Error('Layer not found: ' + id);
         } catch (err) {
           console.warn('[komoot-overlay] setLayerVisibility error:', err.message);
+          throw err;
         }
       },
 
       /** Remove a layer by ID. */
       removeLayer: function (id) {
         try {
-          if (!map.removeLayer) return;
+          if (!map.removeLayer) throw new Error('Map does not support removeLayer');
           map.removeLayer(id);
+          return true;
         } catch (err) {
           console.warn('[komoot-overlay] removeLayer error:', err.message);
+          throw err;
         }
       },
 
       /** Remove a source by ID. */
       removeSource: function (id) {
         try {
-          if (!map.removeSource) return;
+          if (!map.removeSource) throw new Error('Map does not support removeSource');
           map.removeSource(id);
+          return true;
         } catch (err) {
           console.warn('[komoot-overlay] removeSource error:', err.message);
+          throw err;
         }
       },
 
@@ -514,8 +535,12 @@
       }
 
       if (detail.action === 'applyOverlay') {
-        currentAdapter.setSource(payload.sourceId, payload.geojson);
-        currentAdapter.ensureLayers(payload.layers);
+        var sourceApplied = currentAdapter.setSource(payload.sourceId, payload.geojson);
+        var layersApplied = currentAdapter.ensureLayers(payload.layers);
+        if (!sourceApplied || !layersApplied) {
+          dispatchBridgeResponse(requestId, {}, 'Overlay creation was not confirmed');
+          return;
+        }
         activeOverlayDefinitions[payload.layerId] = {
           sourceId: payload.sourceId,
           geojson: payload.geojson,
