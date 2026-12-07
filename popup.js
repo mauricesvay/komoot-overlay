@@ -268,9 +268,11 @@
           parisStatus = { status: 'loaded', featureCount: response.featureCount, fetchedAt: response.fetchedAt };
 
           if (response.stale) {
-            updateStatus('Using cached data (' + response.featureCount + ' features, last refreshed: ' + formatTimestamp(response.fetchedAt) + ')');
+            updateStatus('Using cached data (' + response.featureCount + ' features, last refreshed: ' + formatTimestamp(response.fetchedAt) + ')' +
+              (response.skippedFeatureCount ? '; skipped ' + response.skippedFeatureCount + ' records without geometry' : ''));
           } else {
-            updateStatus('Paris data refreshed: ' + response.featureCount + ' features');
+            updateStatus('Paris data refreshed: ' + response.featureCount + ' features' +
+              (response.skippedFeatureCount ? '; skipped ' + response.skippedFeatureCount + ' records without geometry' : ''));
           }
 
           updateParisUI();
@@ -338,7 +340,8 @@
               var featureCount = typeof response.featureCount === 'number'
                 ? response.featureCount
                 : response.geojson.features.length;
-              updateStatus('Paris roadworks: ' + featureCount + ' features loaded');
+              updateStatus('Paris roadworks: ' + featureCount + ' features loaded' +
+                (response.skippedFeatureCount ? '; skipped ' + response.skippedFeatureCount + ' records without geometry' : ''));
             } else {
               updateStatus('Failed to load Paris overlay: ' + (loadResponse && loadResponse.error ? loadResponse.error : 'No response from the page script'));
             }
