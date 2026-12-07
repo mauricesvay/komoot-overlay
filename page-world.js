@@ -34,51 +34,41 @@
    * Returns the first usable `mapboxgl.Map` or equivalent, or null.
    */
   function findMapInstance() {
-    // Check for global mapboxgl (most common case).
-    if (typeof window.mapboxgl !== 'undefined' && typeof mapboxgl.Map === 'function') {
-      // Some extensions mutate the global; also check window.maplibregl.
-      return detectMapFromGlobals();
+    if (typeof window.mapboxgl !== 'undefined' || typeof window.maplibregl !== 'undefined') {
+      var mapInstance = detectMapFromGlobals();
+      if (mapInstance) return mapInstance;
     }
-
-    // Fallback: search DOM for canvas elements that look like Mapbox canvases.
     return detectMapFromCanvas();
   }
 
   function detectMapFromGlobals() {
-    // Try mapboxgl.activeInstances if available.
-    if (mapboxgl.activeInstances && Array.isArray(mapboxgl.activeInstances)) {
-      for (var i = 0; i < mapboxgl.activeInstances.length; i++) {
-        var m = mapboxgl.activeInstances[i];
-        if (m && typeof m.isStyleLoaded === 'function') {
-          return m;
+    var libraries = [window.mapboxgl, window.maplibregl];
+    for (var libraryIndex = 0; libraryIndex < libraries.length; libraryIndex++) {
+      var library = libraries[libraryIndex];
+      if (!library) continue;
+
+      if (library.activeInstances && Array.isArray(library.activeInstances)) {
+        for (var i = 0; i < library.activeInstances.length; i++) {
+          var m = library.activeInstances[i];
+          if (m && typeof m.isStyleLoaded === 'function') {
+            return m;
+          }
         }
       }
     }
 
-    // Fallback: scan for canvas elements and try to associate them.
-    var canvases = document.querySelectorAll('canvas[class*="mapbox"]');
+    // Some builds retain instances on canvas elements. This is page-owned state,
+    // never an undocumented global patched or modified by the extension.
+    var canvases = document.querySelectorAll('canvas');
     for (var j = 0; j < canvases.length; j++) {
       var canvas = canvases[j];
-      // Canvas elements rendered by Mapbox often have a map reference stored.
-      if (canvas.__mapboxglMap) {
-        return canvas.__mapboxglMap;
-      }
-    }
-
-    // Last resort: check for a global registry of maps.
-    if (mapboxgl.Map && typeof mapboxgl.Map.instances === 'object') {
-      var keys = Object.keys(mapboxgl.Map.instances);
-      for (var k = 0; k < keys.length; k++) {
-        var candidate = mapboxgl.Map.instances[keys[k]];
+      var candidates = [canvas.__mapboxglMap, canvas.__maplibreglMap];
+      for (var k = 0; k < candidates.length; k++) {
+        var candidate = candidates[k];
         if (candidate && typeof candidate.isStyleLoaded === 'function') {
           return candidate;
         }
       }
-    }
-
-    // Search for maps stored in common extension hooks.
-    if (typeof window._komootMapOverlay !== 'undefined') {
-      return null; // placeholder for other extensions' maps.
     }
 
     return null;
@@ -88,12 +78,11 @@
     var canvases = document.querySelectorAll('canvas');
     for (var i = 0; i < canvases.length; i++) {
       var canvas = canvases[i];
-      // Mapbox canvases typically have a specific class pattern.
-      if (canvas.classList && canvas.classList.contains('mapboxgl-canvas')) {
-        // Try to grab the map from common internal references.
-        if (canvas.__mapboxglMap) {
-          return canvas.__mapboxglMap;
-        }
+      if (canvas.__mapboxglMap && typeof canvas.__mapboxglMap.isStyleLoaded === 'function') {
+        return canvas.__mapboxglMap;
+      }
+      if (canvas.__maplibreglMap && typeof canvas.__maplibreglMap.isStyleLoaded === 'function') {
+        return canvas.__maplibreglMap;
       }
     }
     return null;
