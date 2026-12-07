@@ -71,16 +71,22 @@
 
   // ---------- Canvas detection --------------------------------------------
 
-  /** Detect Mapbox canvas presence, dimensions, and rendering context. */
+  /** Detect Mapbox/MapLibre canvas presence, dimensions, and rendering context. */
   function detectCanvas() {
     var canvases = document.querySelectorAll('canvas');
-    var mapboxCanvases = document.querySelectorAll('canvas[class*="mapbox"]');
+    var mapCanvases = document.querySelectorAll('canvas.mapboxgl-canvas, canvas.maplibregl-canvas');
 
-    if (mapboxCanvases.length === 0) {
-      return { result: 'fail', detail: 'No Mapbox canvas found (' + canvases.length + ' total canvases)', canvasCount: 0 };
+    if (mapCanvases.length === 0) {
+      return {
+        result: canvases.length > 0 ? 'inconclusive' : 'fail',
+        detail: canvases.length > 0
+          ? 'No Mapbox/MapLibre canvas identified (' + canvases.length + ' total canvases)'
+          : 'No canvas found',
+        canvasCount: canvases.length
+      };
     }
 
-    var primaryCanvas = mapboxCanvases[0];
+    var primaryCanvas = mapCanvases[0];
     var width = primaryCanvas.width;
     var height = primaryCanvas.height;
 
@@ -93,13 +99,13 @@
       if (ctx) { glContext = { type: 'webgl2' }; }
     }
 
-    var detail = mapboxCanvases.length + ' Mapbox canvas(es) found (' + canvases.length + ' total).';
+    var detail = mapCanvases.length + ' Mapbox/MapLibre canvas(es) found (' + canvases.length + ' total).';
     if (glContext) { detail += ' Rendering context: ' + glContext.type; }
 
     return {
       result: 'pass',
       detail: detail,
-      canvasCount: mapboxCanvases.length,
+      canvasCount: mapCanvases.length,
       width: width,
       height: height,
       renderingContext: glContext ? glContext.type : 'none'
@@ -140,7 +146,7 @@
       };
     }
 
-    // Fallback: inspect script tags for clues (weaker evidence).
+    // Fallback: inspect script tags and canvas classes for clues (weaker evidence).
     var scripts = document.querySelectorAll('script[src]');
     var matchingScripts = [];
 
@@ -151,7 +157,7 @@
       try {
         var url = new URL(src);
 
-        if (url.pathname.indexOf('mapbox-gl') !== -1 || url.pathname.indexOf('maplibre-gl') !== -1) {
+        if (/mapbox-gl|maplibre-gl/i.test(url.pathname)) {
           matchingScripts.push(url.origin + '/' + url.pathname.split('/').pop());
         }
       } catch (_) {
@@ -159,11 +165,21 @@
       }
     }
 
-    if (matchingScripts.length > 0) {
+    var mapboxCanvas = document.querySelector('canvas.mapboxgl-canvas');
+    var maplibreCanvas = document.querySelector('canvas.maplibregl-canvas');
+
+    if (matchingScripts.length > 0 || mapboxCanvas || maplibreCanvas) {
+      var libraryHint = maplibreCanvas ? 'maplibregl' : (mapboxCanvas ? 'mapboxgl' : null);
+      var evidence = [];
+      if (libraryHint) evidence.push(libraryHint + ' canvas class found');
+      if (matchingScripts.length > 0) {
+        evidence.push(matchingScripts.length + ' matching script(s) found (origin/filename only): ' + matchingScripts.join(', '));
+      }
+
       return {
         result: 'inconclusive',
-        detail: matchingScripts.length + ' matching script(s) found (origin/filename only): ' + matchingScripts.join(', '),
-        library: null,
+        detail: evidence.join('; ') + '; no public map API exposed',
+        library: libraryHint,
         version: null,
         apiConfirmed: false
       };
@@ -306,22 +322,33 @@
 
       var map = bridge._getMap();
 
-      if (!map || typeof map.on !== 'function') {
-        return { result: 'fail', detail: 'Map does not support event listeners' };
+      if (!map) {
+        return { result: 'not detected', detail: 'Bridge exists but no map handle returned' };
+      }
+
+      if (typeof map.on !== 'function') {
+        return { result: 'inconclusive', detail: 'Map handle found but event listener support is unavailable' };
+      }
+
+      if (typeof map.once !== 'function') {
+        return { result: 'inconclusive', detail: 'Map handle found but one-time event listeners are unavailable' };
+      }
+
+      if (typeof map.off !== 'function') {
+        return { result: 'inconclusive', detail: 'Map handle found but event listener cleanup is unavailable' };
       }
 
       // Attempt to register a one-time style.load listener.
-      var detected = false;
+      var onStyleLoad = function () {};
 
       try {
-        // Listen once for 'style.load' (a standard Mapbox event).
-        map.once('style.load', function onStyleLoad() { detected = true; });
+        map.once('style.load', onStyleLoad);
 
-        // Clean up immediately (we only want to know if the event exists).
+        // Clean up immediately; this check reports listener capability, not a reload.
         setTimeout(function () { map.off('style.load', onStyleLoad); }, 100);
 
         return {
-          result: typeof map.once === 'function' ? 'pass' : 'inconclusive',
+          result: 'pass',
           detail: 'Map supports style.load listeners; a reload was not observed during this run'
         };
 

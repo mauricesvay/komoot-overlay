@@ -460,8 +460,10 @@
             for (var j = 0; j < mutation.addedNodes.length; j++) {
               var node = mutation.addedNodes[j];
               if (node.nodeType === 1 && node.classList) {
-                var canvases = node.querySelectorAll ? node.querySelectorAll('canvas.mapboxgl-canvas') : [];
-                if (canvases.length > 0 && currentAdapter && !currentAdapter.isReady()) {
+                var selector = 'canvas.mapboxgl-canvas, canvas.maplibregl-canvas';
+                var isMapCanvas = node.matches && node.matches(selector);
+                var canvases = node.querySelectorAll ? node.querySelectorAll(selector) : [];
+                if ((isMapCanvas || canvases.length > 0) && currentAdapter && !currentAdapter.isReady()) {
                   if (typeof onNavigate === 'function') { onNavigate(); }
                 }
               }

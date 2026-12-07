@@ -777,10 +777,10 @@
     checks.pageMatch = { result: pageType !== '/unknown' ? 'pass' : 'fail', detail: 'Page type: ' + pageType };
 
     // Check 2: Canvas presence.
-    var canvases = document.querySelectorAll('canvas.mapboxgl-canvas');
+    var canvases = document.querySelectorAll('canvas.mapboxgl-canvas, canvas.maplibregl-canvas');
     checks.canvasPresence = {
       result: canvases.length > 0 ? 'pass' : 'fail',
-      detail: canvases.length + (canvases.length === 1 ? ' canvas' : ' canvases')
+      detail: canvases.length + (canvases.length === 1 ? ' Mapbox/MapLibre canvas' : ' Mapbox/MapLibre canvases')
     };
 
     // Check 3: Bridge responds.
@@ -803,6 +803,8 @@
       checks.mapLibrary = { result: 'pass', detail: 'maplibregl global found' };
     } else {
       var scripts = document.querySelectorAll('script[src*="mapbox"], script[src*="maplibre"]');
+      var mapboxCanvas = document.querySelector('canvas.mapboxgl-canvas');
+      var maplibreCanvas = document.querySelector('canvas.maplibregl-canvas');
       if (scripts.length > 0) {
         var srcs = [];
         for (var i = 0; i < scripts.length; i++) {
@@ -812,8 +814,13 @@
           }
         }
         checks.mapLibrary = { result: 'inconclusive', detail: scripts.length + ' matching script(s) found: ' + (srcs.join(', ') || '(no URLs)') };
+      } else if (mapboxCanvas || maplibreCanvas) {
+        checks.mapLibrary = {
+          result: 'inconclusive',
+          detail: (maplibreCanvas ? 'MapLibre' : 'Mapbox') + ' canvas class found; no public map API exposed'
+        };
       } else {
-        checks.mapLibrary = { result: 'fail', detail: 'No mapboxgl/maplibregl global or matching scripts found' };
+        checks.mapLibrary = { result: 'fail', detail: 'No mapboxgl/maplibregl global, matching scripts, or recognized canvas found' };
       }
     }
 
