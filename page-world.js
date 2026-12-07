@@ -581,6 +581,41 @@
     }
   });
 
+  function reapplyActiveOverlays() {
+    if (!currentAdapter) return;
+    var map = currentAdapter._getMap();
+    if (!map || !currentAdapter.isReady()) return;
+
+    for (var overlayId in activeOverlayDefinitions) {
+      if (!activeOverlayDefinitions.hasOwnProperty(overlayId)) continue;
+      var overlay = activeOverlayDefinitions[overlayId];
+      try {
+        currentAdapter.setSource(overlay.sourceId, overlay.geojson);
+        currentAdapter.ensureLayers(overlay.layers);
+      } catch (_) {}
+    }
+  }
+
+  observeNavigation(function () {
+    setTimeout(function () {
+      refreshMapReference(function (adapter) {
+        if (adapter) reapplyActiveOverlays();
+      });
+    }, 250);
+  });
+
+  var lastObservedMap = currentAdapter ? currentAdapter._getMap() : null;
+  setInterval(function () {
+    var discovered = findMapInstance();
+    if (!discovered) return;
+    if (discovered !== lastObservedMap) {
+      lastObservedMap = discovered;
+      currentAdapter = createAdapter(discovered);
+      reapplyActiveOverlays();
+      dispatchBridgeEvent('mapFound', { adapterId: 'main-bridge-' + Date.now() });
+    }
+  }, 1000);
+
   // Auto-discover on load (for pages that already have the map rendered).
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', function () {
