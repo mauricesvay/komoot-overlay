@@ -26,7 +26,8 @@
    *
    * @returns {Promise<object>} A validated GeoJSON FeatureCollection or null on error.
    */
-  function fetchParisData() {
+  function fetchParisData(options) {
+    options = options || {};
     return fetch(PARIS_DATA_URL, { signal: AbortSignal.timeout(30000) })
       .then(function (response) {
         if (!response.ok) throw new Error('Network response was not ok: ' + response.status);
@@ -46,7 +47,7 @@
             throw new Error('Response exceeds size limit of ' + (MAX_RESPONSE_SIZE / 1024 / 1024) + ' MB');
           }
 
-          return parseAndValidateParisData(text);
+          return parseAndValidateParisData(text, options);
         });
       })
       .catch(function (err) {
@@ -56,7 +57,8 @@
   }
 
   /** Parse and validate Paris GeoJSON, applying default filters. */
-  function parseAndValidateParisData(text) {
+  function parseAndValidateParisData(text, options) {
+    options = options || {};
     var geojson;
 
     try {
@@ -78,24 +80,22 @@
       return statut === 'En cours';
     });
 
-    // Apply date filter: records where today falls between date_debut and date_fin.
-    var today = new Date();
-    today.setHours(0, 0, 0, 0);
+    if (options.dateFilter === true) {
+      var today = new Date();
+      today.setHours(0, 0, 0, 0);
 
-    filteredFeatures = filteredFeatures.filter(function (feature) {
-      if (!feature.properties) return true;
+      filteredFeatures = filteredFeatures.filter(function (feature) {
+        if (!feature.properties) return true;
 
-      var dateDebut = parseDateProperty(feature.properties.date_debut);
-      var dateFin = parseDateProperty(feature.properties.date_fin);
+        var dateDebut = parseDateProperty(feature.properties.date_debut);
+        var dateFin = parseDateProperty(feature.properties.date_fin);
 
-      // If both dates exist, check that today falls within the range.
-      if (dateDebut && dateFin) {
-        return !((today < dateDebut) || (today > dateFin));
-      }
-
-      // If only one date exists, accept the record.
-      return true;
-    });
+        if (dateDebut && dateFin) {
+          return !((today < dateDebut) || (today > dateFin));
+        }
+        return true;
+      });
+    }
 
     // Enforce feature limit for performance.
     if (filteredFeatures.length > MAX_FEATURES) {
@@ -121,12 +121,14 @@
   // ---------- Caching -----------------------------------------------------
 
   /** Save Paris data to local storage with metadata. */
-  function cacheParisData(geojson) {
+  function cacheParisData(geojson, options) {
+    options = options || {};
     var metadata = {
       fetchedAt: Date.now(),
       featureCount: geojson.features ? geojson.features.length : 0,
       stale: false,
-      error: null
+      error: null,
+      dateFilter: options.dateFilter === true
     };
 
     try {
@@ -198,10 +200,11 @@
   }
 
   /** Refresh Paris data: fetch, cache, and notify all popup listeners. */
-  function refreshParisData() {
-    fetchParisData()
+  function refreshParisData(options) {
+    options = options || { dateFilter: false };
+    fetchParisData(options)
       .then(function (geojson) {
-        cacheParisData(geojson);
+        cacheParisData(geojson, options);
 
         // Notify all popup listeners about the successful refresh.
         notifyPopupListeners({ type: 'PARIS_DATA_STATUS', payload: { status: 'refreshed', featureCount: geojson.features.length, fetchedAt: Date.now(), stale: false } });
@@ -298,12 +301,14 @@
   /** Handle a GET_PARIS_DATA request from the popup. */
   function handleGetParisData(payload, sendResponse) {
     var forceRefresh = payload && payload.forceRefresh === true;
+    var dateFilter = payload && payload.dateFilter === true;
+    var options = { dateFilter: dateFilter };
 
     if (forceRefresh) {
       // Force a network refresh.
-      fetchParisData()
+      fetchParisData(options)
         .then(function (geojson) {
-          cacheParisData(geojson);
+          cacheParisData(geojson, options);
 
           // Notify popup of success.
           chrome.runtime.sendMessage({ type: 'PARIS_DATA_STATUS', payload: { status: 'refreshed', featureCount: geojson.features.length, fetchedAt: Date.now(), stale: false } });
@@ -323,9 +328,28 @@
       return true; // Async response.
 
     } else {
-      // Return cached data (or null if not available).
       getCachedParisData().then(function (cached) {
-        sendResponse({ success: true, geojson: cached.data, metadata: cached.metadata });
+        var cachedMatchesFilter = cached.metadata &&
+          (cached.metadata.dateFilter === true) === dateFilter;
+        if (cached.data && cachedMatchesFilter) {
+          sendResponse({ success: true, geojson: cached.data, metadata: cached.metadata });
+        } else {
+          fetchParisData(options).then(function (geojson) {
+            cacheParisData(geojson, options);
+            sendResponse({ success: true, geojson: geojson, metadata: {
+              fetchedAt: Date.now(),
+              featureCount: geojson.features.length,
+              stale: false,
+              dateFilter: dateFilter
+            }});
+          }).catch(function (err) {
+            if (cached.data && cached.metadata) {
+              sendResponse({ success: true, geojson: cached.data, featureCount: cached.metadata.featureCount, fetchedAt: cached.metadata.fetchedAt, stale: true });
+            } else {
+              sendResponse({ success: false, error: err.message });
+            }
+          });
+        }
       });
 
       return true; // Async response.

@@ -19,6 +19,7 @@
   var parisInfo = document.getElementById('paris-info');
   var parisRefreshBtn = document.getElementById('paris-refresh-btn');
   var parisDetailsBtn = document.getElementById('paris-details-btn');
+  var parisDateFilter = document.getElementById('paris-date-filter');
 
   var lineColorPick = document.getElementById('line-color-pick');
   var lineWidthRange = document.getElementById('line-width-range');
@@ -46,7 +47,8 @@
     lineWidth: 2.5,
     fillColor: '#2c5f2d',
     fillOpacity: 30,
-    parisEnabled: true
+    parisEnabled: true,
+    parisDateFilter: false
   };
 
   // ---------- Initialization ----------------------------------------------
@@ -86,6 +88,11 @@
     // Paris actions.
     parisRefreshBtn.addEventListener('click', refreshParisData);
     parisDetailsBtn.addEventListener('click', showParishDetailsModal);
+    parisDateFilter.addEventListener('change', function () {
+      userPreferences.parisDateFilter = parisDateFilter.checked;
+      saveUserPreferences();
+      refreshParisData();
+    });
 
     // Layer settings.
     lineColorPick.addEventListener('input', function () { userPreferences.lineColor = lineColorPick.value; saveUserPreferences(); });
@@ -250,7 +257,7 @@
   function refreshParisData() {
     updateStatus('Refreshing Paris data...');
 
-    chrome.runtime.sendMessage({ type: 'GET_PARIS_DATA', payload: { forceRefresh: true } }, function (response) {
+    chrome.runtime.sendMessage({ type: 'GET_PARIS_DATA', payload: { forceRefresh: true, dateFilter: userPreferences.parisDateFilter } }, function (response) {
       if (!chrome.runtime.lastError) {
         if (response && response.success) {
           parisStatus = { status: 'loaded', featureCount: response.featureCount, fetchedAt: response.fetchedAt };
@@ -290,7 +297,7 @@
       if (!tabs || tabs.length === 0) return;
 
       // Load cached Paris data and send to the tab.
-      chrome.runtime.sendMessage({ type: 'GET_PARIS_DATA' }, function (response) {
+      chrome.runtime.sendMessage({ type: 'GET_PARIS_DATA', payload: { dateFilter: userPreferences.parisDateFilter } }, function (response) {
         if (!chrome.runtime.lastError && response && response.success && response.geojson) {
           var layerId = 'paris-roadworks';
           var config = buildConfigFromSettings();
@@ -383,6 +390,8 @@
     fillColorPick.value = userPreferences.fillColor;
     fillOpacityRange.value = userPreferences.fillOpacity;
     fillWithValue.textContent = userPreferences.fillOpacity + '%';
+    parisDateFilter.checked = userPreferences.parisDateFilter;
+    parisToggle.checked = userPreferences.parisEnabled;
   }
 
   /** Update the display value for a range input. */
@@ -512,6 +521,9 @@
         if (prefs.lineWidth) userPreferences.lineWidth = parseFloat(prefs.lineWidth);
         if (prefs.fillColor) userPreferences.fillColor = prefs.fillColor;
         if (prefs.fillOpacity) userPreferences.fillOpacity = parseInt(prefs.fillOpacity);
+        if (typeof prefs.parisEnabled === 'boolean') userPreferences.parisEnabled = prefs.parisEnabled;
+        if (typeof prefs.parisDateFilter === 'boolean') userPreferences.parisDateFilter = prefs.parisDateFilter;
+        applyLayerSettingsToUI();
       }
     });
   }
