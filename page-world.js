@@ -71,6 +71,19 @@
       }
     }
 
+    for (var canvasIndex = 0; canvasIndex < canvases.length; canvasIndex++) {
+      var mapCanvas = canvases[canvasIndex];
+      var container = mapCanvas.parentElement;
+      if (!container) continue;
+      var candidatesOnContainer = [container.__mapboxglMap, container.__maplibreglMap];
+      for (var containerIndex = 0; containerIndex < candidatesOnContainer.length; containerIndex++) {
+        var containerCandidate = candidatesOnContainer[containerIndex];
+        if (containerCandidate && typeof containerCandidate.isStyleLoaded === 'function') {
+          return containerCandidate;
+        }
+      }
+    }
+
     return null;
   }
 
