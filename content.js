@@ -409,6 +409,8 @@
 
     if (!Array.isArray(geojson.features)) return 'FeatureCollection must have a "features" array';
 
+    if (geojson.features.length > 50000) return 'Too many features (' + geojson.features.length + '). Maximum is 50,000.';
+
     // Validate each feature.
     for (var i = 0; i < geojson.features.length; i++) {
       var feature = geojson.features[i];
