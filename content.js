@@ -12,6 +12,9 @@
 
   // ---------- State -------------------------------------------------------
 
+
+  /** Whether the diagnostics module has been injected. */
+  var diagnosticsInjected = false;
   /** Map of layer IDs to their overlay definitions. */
   var activeOverlays = {};
 
@@ -315,6 +318,7 @@
     sendResponse({ success: true, overlays: statuses });
   }
 
+
   // ---------- Diagnostics handler -----------------------------------------
 
   /** Process a RUN_DIAGNOSTICS message from the popup. */
@@ -324,9 +328,11 @@
 
     injectMainWorldBridge();
 
-    // Check page type.
-    var path = window.location.pathname;
+    // Inject the diagnostics module (main-world).
+    injectDiagnosticsModule();
+
     var pageType = '/unknown';
+    var path = window.location.pathname;
 
     if (path === '/plan' || path.startsWith('/plan?')) {
       pageType = 'plan';
@@ -334,76 +340,34 @@
       pageType = 'tour_edit';
     }
 
-    var checks = {};
+    // Try to run diagnostics via the injected module (main-world, full capability).
+    if (window.__komootOverlayDiagnostics && window.__komootOverlayDiagnostics.run) {
+      try {
+        var report = window.__komootOverlayDiagnostics.run({ runOverlayProbe: runOverlayProbe });
 
-    // Check 1: Page type.
-    checks.pageMatch = { result: pageType !== '/unknown' ? 'pass' : 'fail', detail: 'Page type: ' + pageType };
-
-    // Check 2: Canvas presence.
-    var canvases = document.querySelectorAll('canvas.mapboxgl-canvas');
-    checks.canvasPresence = {
-      result: canvases.length > 0 ? 'pass' : 'fail',
-      detail: canvases.length + (canvases.length === 1 ? ' canvas' : ' canvases')
-    };
-
-    // Check 3: Bridge responds.
-    checks.bridgeResponds = { result: 'inconclusive', detail: '' };
-
-    if (window.__komootOverlayBridge) {
-      checks.bridgeResponds = { result: 'pass', detail: 'Main-world bridge is available' };
-    } else if (bridgeInjected) {
-      checks.bridgeResponds = { result: 'pass', detail: 'Bridge script injected, awaiting initialization' };
-    } else {
-      checks.bridgeResponds = { result: 'fail', detail: 'Bridge not yet injected' };
-    }
-
-    // Check 4: Map library evidence.
-    checks.mapLibrary = { result: 'inconclusive', detail: '' };
-
-    if (typeof window.mapboxgl !== 'undefined') {
-      checks.mapLibrary = { result: 'pass', detail: 'mapboxgl global found' };
-    } else if (typeof window.maplibregl !== 'undefined') {
-      checks.mapLibrary = { result: 'pass', detail: 'maplibregl global found' };
-    } else {
-      // Check script tags for clues.
-      var scripts = document.querySelectorAll('script[src*="mapbox"], script[src*="maplibre"]');
-      if (scripts.length > 0) {
-        var srcs = [];
-        for (var i = 0; i < scripts.length; i++) {
-          var src = scripts[i].src || '';
-          if (src) {
-            // Sanitize: only keep origin and filename.
-            try { var url = new URL(src); srcs.push(url.origin + '/' + url.pathname.split('/').pop()); } catch (_) {}
-          }
+        // Handle async reports (Promise).
+        if (report && typeof report.then === 'function') {
+          report.then(function (fullReport) {
+            sendResponse({ success: true, requestId: requestId, pageType: fullReport.pageType, checks: fullReport.checks, completedAt: fullReport.completedAt });
+          }).catch(function (err) {
+            sendResponse({ success: false, error: 'Diagnostics failed: ' + err.message });
+          });
+        } else {
+          sendResponse({ success: true, requestId: requestId, pageType: report.pageType, checks: report.checks, completedAt: report.completedAt });
         }
-        checks.mapLibrary = { result: 'inconclusive', detail: scripts.length + ' matching script(s) found: ' + (srcs.join(', ') || '(no URLs)') };
-      } else {
-        checks.mapLibrary = { result: 'fail', detail: 'No mapboxgl/maplibregl global or matching scripts found' };
+
+      } catch (err) {
+        sendResponse({ success: false, error: 'Diagnostics module error: ' + err.message });
       }
-    }
-
-    // Check 5: Optional overlay probe.
-    checks.overlayProbe = { result: 'skipped', detail: '' };
-
-    if (runOverlayProbe) {
-      // Run a temporary overlay probe.
-      runOverlayProbeInternal(function (result) {
-        checks.overlayProbe = result;
-
-        // If probe failed, clean up any test resources.
-        if (result.result === 'fail') {
-          console.warn('[komoot-overlay] Overlay probe failed, cleanup performed.');
-        }
-
-        sendResponse({ success: true, requestId: requestId, pageType: pageType, checks: checks, completedAt: Date.now() });
-      });
 
     } else {
-      sendResponse({ success: true, requestId: requestId, pageType: pageType, checks: checks, completedAt: Date.now() });
+      // Fallback: run simplified diagnostics from content script.
+      sendFallbackDiagnostics(runOverlayProbe, pageType, sendResponse);
     }
 
     return true;
   }
+
 
   /** Run a temporary overlay probe (add/remove a test layer). */
   function runOverlayProbeInternal(callback) {
@@ -776,3 +740,88 @@
   }
 
 })();
+
+  // ---------- Diagnostics helpers -----------------------------------------
+
+  /** Inject the diagnostics.js module into the main world. */
+  function injectDiagnosticsModule() {
+    if (diagnosticsInjected) return;
+
+    try {
+      var script = document.createElement('script');
+      script.src = chrome.runtime.getURL('diagnostics.js');
+      script.onload = function () { diagnosticsInjected = true; };
+
+      (document.head || document.documentElement).appendChild(script);
+    } catch (err) {
+      console.warn('[komoot-overlay] Failed to inject diagnostics module:', err.message);
+    }
+  }
+
+  /** Run simplified diagnostics as a fallback when diagnostics.js is unavailable. */
+  function sendFallbackDiagnostics(runOverlayProbe, pageType, sendResponse) {
+    var checks = {};
+
+    // Check 1: Page match.
+    checks.pageMatch = { result: pageType !== '/unknown' ? 'pass' : 'fail', detail: 'Page type: ' + pageType };
+
+    // Check 2: Canvas presence.
+    var canvases = document.querySelectorAll('canvas.mapboxgl-canvas');
+    checks.canvasPresence = {
+      result: canvases.length > 0 ? 'pass' : 'fail',
+      detail: canvases.length + (canvases.length === 1 ? ' canvas' : ' canvases')
+    };
+
+    // Check 3: Bridge responds.
+    checks.bridgeResponds = { result: 'inconclusive', detail: '' };
+
+    if (window.__komootOverlayBridge) {
+      checks.bridgeResponds = { result: 'pass', detail: 'Main-world bridge is available' };
+    } else if (bridgeInjected) {
+      checks.bridgeResponds = { result: 'pass', detail: 'Bridge script injected, awaiting initialization' };
+    } else {
+      checks.bridgeResponds = { result: 'fail', detail: 'Bridge not yet injected' };
+    }
+
+    // Check 4: Map library evidence.
+    checks.mapLibrary = { result: 'inconclusive', detail: '' };
+
+    if (typeof window.mapboxgl !== 'undefined') {
+      checks.mapLibrary = { result: 'pass', detail: 'mapboxgl global found' };
+    } else if (typeof window.maplibregl !== 'undefined') {
+      checks.mapLibrary = { result: 'pass', detail: 'maplibregl global found' };
+    } else {
+      var scripts = document.querySelectorAll('script[src*="mapbox"], script[src*="maplibre"]');
+      if (scripts.length > 0) {
+        var srcs = [];
+        for (var i = 0; i < scripts.length; i++) {
+          var src = scripts[i].src || '';
+          if (src) {
+            try { var url = new URL(src); srcs.push(url.origin + '/' + url.pathname.split('/').pop()); } catch (_) {}
+          }
+        }
+        checks.mapLibrary = { result: 'inconclusive', detail: scripts.length + ' matching script(s) found: ' + (srcs.join(', ') || '(no URLs)') };
+      } else {
+        checks.mapLibrary = { result: 'fail', detail: 'No mapboxgl/maplibregl global or matching scripts found' };
+      }
+    }
+
+    // Check 5: Optional overlay probe.
+    checks.overlayProbe = { result: 'skipped', detail: '' };
+
+    if (runOverlayProbe) {
+      runOverlayProbeInternal(function (result) {
+        checks.overlayProbe = result;
+
+        if (result.result === 'fail') {
+          console.warn('[komoot-overlay] Overlay probe failed, cleanup performed.');
+        }
+
+        sendResponse({ success: true, requestId: '', pageType: pageType, checks: checks, completedAt: Date.now() });
+      });
+
+    } else {
+      sendResponse({ success: true, requestId: '', pageType: pageType, checks: checks, completedAt: Date.now() });
+    }
+  }
+

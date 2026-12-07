@@ -282,6 +282,10 @@
         handleGetParisStatus(sendResponse);
         return true;
 
+      case 'FETCH_URL_GEOJSON':
+        handleFetchUrlGeoJSON(message.payload, sendResponse);
+        return true; // Async response.
+
       default:
         sendResponse({ success: false, error: 'Unknown message type' });
         return false;
@@ -323,6 +327,58 @@
 
       return true; // Async response.
     }
+  }
+
+  /** Handle a URL fetch request from the popup (user-provided GeoJSON URLs). */
+  function handleFetchUrlGeoJSON(payload, sendResponse) {
+    var url = payload && payload.url;
+
+    if (!url) {
+      sendResponse({ success: false, error: 'No URL provided' });
+      return true;
+    }
+
+    // Validate: HTTPS only.
+    try {
+      var parsed = new URL(url);
+      if (parsed.protocol !== 'https:') {
+        sendResponse({ success: false, error: 'Only HTTPS URLs are accepted' });
+        return true;
+      }
+    } catch (err) {
+      sendResponse({ success: false, error: 'Invalid URL' });
+      return true;
+    }
+
+    // Fetch the GeoJSON from the URL.
+    fetch(url, { signal: AbortSignal.timeout(30000) })
+      .then(function (response) {
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+
+        return response.text().then(function (text) {
+          if (text.length > MAX_RESPONSE_SIZE) {
+            throw new Error('Response exceeds size limit');
+          }
+
+          var geojson = JSON.parse(text);
+
+          // Validate basic GeoJSON structure.
+          if (!geojson || !Array.isArray(geojson.features)) {
+            throw new Error('Not a valid FeatureCollection');
+          }
+
+          if (geojson.features.length > MAX_FEATURES) {
+            throw new Error('Too many features (' + geojson.features.length + '). Maximum is ' + MAX_FEATURES);
+          }
+
+          sendResponse({ success: true, geojson: geojson });
+        });
+      })
+      .catch(function (err) {
+        sendResponse({ success: false, error: err.message });
+      });
+
+    return true; // Async response.
   }
 
   /** Handle a GET_PARIS_STATUS request from the popup. */
