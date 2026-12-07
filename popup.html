@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Komoot GeoJSON Overlay</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div id="app">
+    <!-- Header -->
+    <header>
+      <h1>Komoot Overlay</h1>
+    </header>
+
+    <!-- GeoJSON Loading -->
+    <section id="geojson-section" class="section">
+      <button id="file-picker-btn" class="btn btn-primary">📂 Load GeoJSON File</button>
+      <input type="file" id="geojson-file-input" accept=".geojson,.json" hidden>
+
+      <div class="url-input-row">
+        <label for="geojson-url" class="sr-only">Or enter URL:</label>
+        <input type="url" id="geojson-url" placeholder="https://example.com/data.geojson">
+        <button id="load-url-btn" class="btn btn-secondary">Load</button>
+      </div>
+    </section>
+
+    <!-- Paris Roadworks Preset -->
+    <section id="paris-section" class="section">
+      <div class="preset-header">
+        <input type="checkbox" id="paris-toggle" checked>
+        <label for="paris-toggle">◉ Paris roadworks</label>
+      </div>
+      <div id="paris-info" class="status-text">Loading...</div>
+      <div class="paris-actions">
+        <button id="paris-refresh-btn" class="btn btn-small">Refresh</button>
+        <button id="paris-details-btn" class="btn btn-small">Details</button>
+      </div>
+    </section>
+
+    <!-- Layer Settings -->
+    <details id="layer-settings" class="collapsible">
+      <summary>Layer Settings</summary>
+      <div id="layer-settings-content" class="collapsible-content">
+        <div class="setting-row">
+          <label for="line-color-pick">Line Color:</label>
+          <input type="color" id="line-color-pick" value="#2c5f2d">
+        </div>
+        <div class="setting-row">
+          <label for="line-width-range">Line Width:</label>
+          <input type="range" id="line-width-range" min="1" max="10" value="2.5">
+          <span id="line-width-value" class="setting-value">2.5 px</span>
+        </div>
+        <div class="setting-row">
+          <label for="fill-color-pick">Fill Color:</label>
+          <input type="color" id="fill-color-pick" value="#2c5f2d">
+        </div>
+        <div class="setting-row">
+          <label for="fill-opacity-range">Fill Opacity:</label>
+          <input type="range" id="fill-opacity-range" min="0" max="100" value="30">
+          <span id="fill-opacity-value" class="setting-value">30%</span>
+        </div>
+      </div>
+    </details>
+
+    <!-- Overlay Toggle -->
+    <section class="section">
+      <div id="overlay-toggle-group" class="toggle-group">
+        <button id="overlay-on-btn" class="btn btn-toggle active">● Overlay ON</button>
+        <button id="overlay-off-btn" class="btn btn-toggle">○ OFF</button>
+      </div>
+    </section>
+
+    <!-- Status -->
+    <footer id="status-footer" class="footer">
+      <div id="feature-count" class="status-text">No layers loaded</div>
+      <button id="diagnostics-btn" class="btn btn-small">Run compatibility check</button>
+      <div id="diagnostics-result" class="status-text" style="display:none;"></div>
+    </footer>
+
+    <!-- Paris Details Modal -->
+    <div id="paris-modal" class="modal" style="display:none;">
+      <div class="modal-content">
+        <span id="paris-modal-close" class="modal-close">&times;</span>
+        <h2 id="paris-modal-title">Paris Roadworks Details</h2>
+        <div id="paris-legend" class="legend"></div>
+        <div id="paris-attribution" class="attribution">
+          Source: <a href="https://opendata.paris.fr" target="_blank" rel="noopener">data.paris.fr</a> — 
+          <a href="https://opendata.paris.fr/explore/v2.1/catalog/datasets/chantiers-perturbants/" target="_blank" rel="noopener">Open License (OdBL)</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Feature Tooltip -->
+    <div id="feature-tooltip" class="tooltip" style="display:none;"></div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

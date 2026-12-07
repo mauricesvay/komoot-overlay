@@ -1,0 +1,575 @@
+/**
+ * popup.js — Popup UI logic for the Komoot GeoJSON Overlay extension.
+ *
+ * Handles file picker interaction, URL loading, Paris data fetching and display,
+ * layer setting controls, overlay toggle, and opt-in diagnostics.
+ */
+
+(function () {
+  'use strict';
+
+  // ---------- DOM references ----------------------------------------------
+
+  var filePickerBtn = document.getElementById('file-picker-btn');
+  var geojsonFileInput = document.getElementById('geojson-file-input');
+  var geojsonUrlInput = document.getElementById('geojson-url');
+  var loadUrlBtn = document.getElementById('load-url-btn');
+
+  var parisToggle = document.getElementById('paris-toggle');
+  var parisInfo = document.getElementById('paris-info');
+  var parisRefreshBtn = document.getElementById('paris-refresh-btn');
+  var parisDetailsBtn = document.getElementById('paris-details-btn');
+
+  var lineColorPick = document.getElementById('line-color-pick');
+  var lineWidthRange = document.getElementById('line-width-range');
+  var lineWithValue = document.getElementById('line-width-value');
+  var fillColorPick = document.getElementById('fill-color-pick');
+  var fillOpacityRange = document.getElementById('fill-opacity-range');
+  var fillWithValue = document.getElementById('fill-opacity-value');
+
+  var overlayOnBtn = document.getElementById('overlay-on-btn');
+  var overlayOffBtn = document.getElementById('overlay-off-btn');
+
+  var featureCountEl = document.getElementById('feature-count');
+  var diagnosticsBtn = document.getElementById('diagnostics-btn');
+  var diagnosticsResultEl = document.getElementById('diagnostics-result');
+
+  var parisModal = document.getElementById('paris-modal');
+  var parisModalClose = document.getElementById('paris-modal-close');
+
+  // ---------- State -------------------------------------------------------
+
+  var currentLayerId = null;
+  var parisStatus = { status: 'idle', featureCount: 0, fetchedAt: null };
+  var userPreferences = {
+    lineColor: '#2c5f2d',
+    lineWidth: 2.5,
+    fillColor: '#2c5f2d',
+    fillOpacity: 30,
+    parisEnabled: true
+  };
+
+  // ---------- Initialization ----------------------------------------------
+
+  function init() {
+    loadUserPreferences();
+    applyLayerSettingsToUI();
+
+    // Wire up event listeners.
+    wireEventListeners();
+
+    // Load Paris data status from service worker.
+    loadParisStatus();
+  }
+
+  /** Wire up all event listeners on DOM elements. */
+  function wireEventListeners() {
+    // File picker.
+    filePickerBtn.addEventListener('click', function () { geojsonFileInput.click(); });
+    geojsonFileInput.addEventListener('change', handleFilePick);
+
+    // URL input.
+    loadUrlBtn.addEventListener('click', handleUrlLoad);
+
+    // Paris toggle.
+    parisToggle.addEventListener('change', function () {
+      userPreferences.parisEnabled = parisToggle.checked;
+      saveUserPreferences();
+
+      if (parisToggle.checked) {
+        activateParisOverlay();
+      } else {
+        deactivateParisOverlay();
+      }
+    });
+
+    // Paris actions.
+    parisRefreshBtn.addEventListener('click', refreshParisData);
+    parisDetailsBtn.addEventListener('click', showParishDetailsModal);
+
+    // Layer settings.
+    lineColorPick.addEventListener('input', function () { userPreferences.lineColor = lineColorPick.value; saveUserPreferences(); });
+    lineWidthRange.addEventListener('input', function () { updateSettingDisplay(lineWidthRange, lineWithValue, 'px'); userPreferences.lineWidth = parseFloat(lineWidthRange.value); saveUserPreferences(); });
+    fillColorPick.addEventListener('input', function () { userPreferences.fillColor = fillColorPick.value; saveUserPreferences(); });
+    fillOpacityRange.addEventListener('input', function () { updateSettingDisplay(fillOpacityRange, fillWithValue, '%'); userPreferences.fillOpacity = parseInt(fillOpacityRange.value); saveUserPreferences(); });
+
+    // Overlay toggle.
+    overlayOnBtn.addEventListener('click', function () { setOverlayVisible(true); });
+    overlayOffBtn.addEventListener('click', function () { setOverlayVisible(false); });
+
+    // Diagnostics.
+    diagnosticsBtn.addEventListener('click', runDiagnostics);
+
+    // Paris modal close.
+    parisModalClose.addEventListener('click', hideParishDetailsModal);
+
+    // Close modal when clicking outside.
+    parisModal.addEventListener('click', function (event) { if (event.target === parisModal) hideParishDetailsModal(); });
+  }
+
+  // ---------- File handling -----------------------------------------------
+
+  /** Handle a file picked via the file picker dialog. */
+  function handleFilePick() {
+    var file = geojsonFileInput.files[0];
+
+    if (!file) return;
+
+    // Read the file content.
+    var reader = new FileReader();
+
+    reader.onload = function (event) {
+      try {
+        var geojson = JSON.parse(event.target.result);
+
+        // Validate GeoJSON.
+        var validationError = validateGeoJSON(geojson);
+        if (validationError) {
+          updateStatus('Validation error: ' + validationError);
+          return;
+        }
+
+        // Send to active tab's content script.
+        loadGeoJSONIntoTab(geojson, { name: file.name });
+
+      } catch (err) {
+        updateStatus('Failed to parse file: ' + err.message);
+      }
+
+      // Reset the file input so the same file can be picked again.
+      geojsonFileInput.value = '';
+    };
+
+    reader.onerror = function () { updateStatus('Failed to read file: ' + reader.error); };
+
+    // Enforce a size limit (5 MB for local files).
+    if (file.size > 5 * 1024 * 1024) {
+      updateStatus('File too large (max 5 MB). ' + file.name + ' is ' + formatFileSize(file.size));
+      return;
+    }
+
+    reader.readAsText(file);
+  }
+
+  /** Handle a URL entered in the text input. */
+  function handleUrlLoad() {
+    var url = geojsonUrlInput.value.trim();
+
+    if (!url) return;
+
+    // Validate URL format.
+    try { new URL(url); } catch (_) { updateStatus('Invalid URL: ' + url); return; }
+
+    // Enforce HTTPS.
+    if (!url.startsWith('https://')) { updateStatus('Only HTTPS URLs are accepted: ' + url); return; }
+
+    // Send to service worker for fetching.
+    fetchUrlAndLoad(url);
+
+    geojsonUrlInput.value = '';
+  }
+
+  /** Fetch a URL via the service worker and load the result as GeoJSON. */
+  function fetchUrlAndLoad(url) {
+    chrome.runtime.sendMessage({ type: 'FETCH_URL_GEOJSON', url: url }, function (response) {
+      if (!chrome.runtime.lastError) {
+        if (response && response.success && response.geojson) {
+          loadGeoJSONIntoTab(response.geojson, { url: url });
+        } else if (response) {
+          updateStatus('Failed to load URL: ' + (response.error || 'Unknown error'));
+        } else {
+          updateStatus('No response from extension');
+        }
+      } else {
+        updateStatus('Could not reach the extension: ' + chrome.runtime.lastError.message);
+      }
+    });
+  }
+
+  // ---------- GeoJSON loading ---------------------------------------------
+
+  /** Send a GeoJSON FeatureCollection to the active tab's content script. */
+  function loadGeoJSONIntoTab(geojson, sourceInfo) {
+    chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
+      if (!tabs || tabs.length === 0) { updateStatus('No active tab found'); return; }
+
+      var layerId = 'user-' + Date.now().toString(36);
+      currentLayerId = layerId;
+
+      var config = buildConfigFromSettings();
+      config.visible = true;
+
+      chrome.tabs.sendMessage(tabs[0].id, { type: 'LOAD_GEOJSON', payload: { layerId: layerId, geojson: geojson, config: config } }, function (response) {
+        if (!chrome.runtime.lastError) {
+          if (response && response.success) {
+            updateStatus(response.featureCount + ' features loaded from ' + (sourceInfo.name || sourceInfo.url || 'data'));
+          } else {
+            updateStatus('Failed to load: ' + (response && response.error ? response.error : chrome.runtime.lastError.message));
+          }
+        } else {
+          updateStatus('Could not reach the tab: ' + chrome.runtime.lastError.message);
+        }
+      });
+    });
+  }
+
+  /** Build a layer config object from current UI settings. */
+  function buildConfigFromSettings() {
+    return {
+      paint: {
+        lineColor: userPreferences.lineColor,
+        lineWidth: parseFloat(userPreferences.lineWidth),
+        fillColor: userPreferences.fillColor,
+        fillOpacity: parseInt(userPreferences.fillOpacity) / 100.0
+      }
+    };
+  }
+
+  // ---------- Paris data --------------------------------------------------
+
+  /** Load the current Paris data status from the service worker. */
+  function loadParisStatus() {
+    chrome.runtime.sendMessage({ type: 'GET_PARIS_STATUS' }, function (response) {
+      if (!chrome.runtime.lastError && response && response.success && response.metadata) {
+        parisStatus = { status: response.metadata.stale ? 'stale' : (response.metadata.featureCount > 0 ? 'loaded' : 'empty'), featureCount: response.metadata.featureCount, fetchedAt: response.metadata.fetchedAt };
+        updateParisUI();
+      } else if (response && response.success) {
+        // No cached data yet.
+        parisStatus = { status: 'idle' };
+        updateParisUI();
+
+        // Try to load cached data.
+        refreshParisData();
+      } else {
+        updateStatus('Could not reach the service worker: ' + (chrome.runtime.lastError ? chrome.runtime.lastError.message : ''));
+      }
+    });
+  }
+
+  /** Refresh Paris data from the service worker. */
+  function refreshParisData() {
+    updateStatus('Refreshing Paris data...');
+
+    chrome.runtime.sendMessage({ type: 'GET_PARIS_DATA', payload: { forceRefresh: true } }, function (response) {
+      if (!chrome.runtime.lastError) {
+        if (response && response.success) {
+          parisStatus = { status: 'loaded', featureCount: response.featureCount, fetchedAt: response.fetchedAt };
+
+          if (response.stale) {
+            updateStatus('Using cached data (' + response.featureCount + ' features, last refreshed: ' + formatTimestamp(response.fetchedAt) + ')');
+          } else {
+            updateStatus('Paris data refreshed: ' + response.featureCount + ' features');
+          }
+
+          updateParisUI();
+        } else {
+          parisStatus = { status: 'error', error: response.error };
+          updateStatus('Refresh failed: ' + (response.error || 'Unknown error'));
+        }
+      } else {
+        updateStatus('Could not reach the service worker: ' + chrome.runtime.lastError.message);
+      }
+    });
+
+    // Listen for async Paris status updates from the service worker.
+    var statusHandler = function (message) {
+      if (message && message.type === 'PARIS_DATA_STATUS') {
+        parisStatus = { status: message.payload.status, featureCount: message.payload.featureCount || 0, fetchedAt: message.payload.fetchedAt };
+        updateParisUI();
+
+        chrome.runtime.onMessage.removeListener(statusHandler);
+      }
+    };
+
+    chrome.runtime.onMessage.addListener(statusHandler);
+  }
+
+  /** Activate or deactivate the Paris roadworks overlay on the map. */
+  function activateParisOverlay() {
+    chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
+      if (!tabs || tabs.length === 0) return;
+
+      // Load cached Paris data and send to the tab.
+      chrome.runtime.sendMessage({ type: 'GET_PARIS_DATA' }, function (response) {
+        if (!chrome.runtime.lastError && response && response.success && response.geojson) {
+          var layerId = 'paris-roadworks';
+          var config = buildConfigFromSettings();
+
+          // Apply Paris-specific color coding based on impact_circulation.
+          config.paint = {
+            lineColor: userPreferences.lineColor,
+            lineWidth: parseFloat(userPreferences.lineWidth),
+            fillColor: '#ef4444', // Red tint for roadworks.
+            fillOpacity: parseInt(userPreferences.fillOpacity) / 100.0,
+            pointColor: '#f59e0b',
+            circleRadius: 4
+          };
+
+          config.visible = true;
+
+          chrome.tabs.sendMessage(tabs[0].id, { type: 'LOAD_GEOJSON', payload: { layerId: layerId, geojson: response.geojson, config: config } }, function (loadResponse) {
+            if (!chrome.runtime.lastError && loadResponse && loadResponse.success) {
+              updateStatus('Paris roadworks: ' + response.featureCount + ' features loaded');
+            } else {
+              updateStatus('Failed to load Paris overlay: ' + (loadResponse && loadResponse.error ? loadResponse.error : ''));
+            }
+          });
+
+        } else {
+          updateStatus('No Paris data available. Try refreshing.');
+        }
+      });
+    });
+  }
+
+  /** Deactivate the Paris roadworks overlay on the map. */
+  function deactivateParisOverlay() {
+    chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
+      if (!tabs || tabs.length === 0) return;
+
+      chrome.tabs.sendMessage(tabs[0].id, { type: 'REMOVE_LAYER', payload: { layerId: 'paris-roadworks' } }, function (response) {
+        if (!chrome.runtime.lastError && response && response.success) {
+          updateStatus('Paris roadworks removed');
+        }
+      });
+    });
+  }
+
+  // ---------- Paris details modal -----------------------------------------
+
+  /** Show the Paris roadworks details modal with legend. */
+  function showParishDetailsModal() {
+    var legendEl = document.getElementById('paris-legend');
+
+    // Build a legend based on impact_circulation or niveau_perturbation values.
+    var colors = {
+      'Très perturbé': '#ef4444',
+      'Perturbé': '#f59e0b',
+      'Peu perturbé': '#22c55e',
+      'Information': '#3b82f6'
+    };
+
+    var html = '<h3 style="font-size:12px;margin-bottom:6px;">Impact Colors</h3>';
+
+    for (var level in colors) {
+      html += '<div class="legend-item"><span class="legend-color" style="background:' + colors[level] + '"></span>' + escapeHtml(level) + '</div>';
+    }
+
+    legendEl.innerHTML = html;
+
+    // Update attribution with source info.
+    var attrEl = document.getElementById('paris-attribution');
+    if (parisStatus.featureCount > 0) {
+      attrEl.innerHTML = 'Source: <a href="https://opendata.paris.fr" target="_blank" rel="noopener">data.paris.fr</a> — <a href="https://opendata.paris.fr/explore/v2.1/catalog/datasets/chantiers-perturbants/" target="_blank" rel="noopener">Open License (OdBL)</a> — ' + parisStatus.featureCount + ' active records';
+    } else {
+      attrEl.innerHTML = 'Source: <a href="https://opendata.paris.fr" target="_blank" rel="noopener">data.paris.fr</a> — <a href="https://opendata.paris.fr/explore/v2.1/catalog/datasets/chantiers-perturbants/" target="_blank" rel="noopener">Open License (OdBL)</a> — No active records';
+    }
+
+    parisModal.style.display = 'flex';
+  }
+
+  /** Hide the Paris roadworks details modal. */
+  function hideParishDetailsModal() {
+    parisModal.style.display = 'none';
+  }
+
+  // ---------- Layer settings ----------------------------------------------
+
+  /** Apply user preferences to the UI controls. */
+  function applyLayerSettingsToUI() {
+    lineColorPick.value = userPreferences.lineColor;
+    lineWidthRange.value = userPreferences.lineWidth;
+    lineWithValue.textContent = userPreferences.lineWidth + ' px';
+    fillColorPick.value = userPreferences.fillColor;
+    fillOpacityRange.value = userPreferences.fillOpacity;
+    fillWithValue.textContent = userPreferences.fillOpacity + '%';
+  }
+
+  /** Update the display value for a range input. */
+  function updateSettingDisplay(input, labelEl, suffix) {
+    labelEl.textContent = input.value + (suffix ? ' ' + suffix : '');
+  }
+
+  // ---------- Overlay toggle ----------------------------------------------
+
+  /** Set the overlay visibility (ON/OFF). */
+  function setOverlayVisible(visible) {
+    // Update button states.
+    if (visible) {
+      overlayOnBtn.classList.add('active');
+      overlayOffBtn.classList.remove('active');
+    } else {
+      overlayOnBtn.classList.remove('active');
+      overlayOffBtn.classList.add('active');
+    }
+
+    // Send to active tab.
+    chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
+      if (!tabs || tabs.length === 0) return;
+
+      // If Paris is enabled, toggle it. Otherwise toggle the last loaded overlay.
+      if (currentLayerId) {
+        chrome.tabs.sendMessage(tabs[0].id, { type: 'SET_LAYER_VISIBILITY', payload: { layerId: currentLayerId, visible: visible } }, function (response) {
+          if (!chrome.runtime.lastError && response && response.success) {
+            updateStatus(visible ? 'Overlay enabled' : 'Overlay disabled');
+          } else if (!chrome.runtime.lastError && response) {
+            updateStatus('Failed to toggle: ' + (response.error || ''));
+          }
+        });
+      } else {
+        updateStatus(visible ? 'Overlay enabled' : 'No layer loaded');
+      }
+    });
+  }
+
+  // ---------- Diagnostics -----------------------------------------------
+
+  /** Run the opt-in diagnostic compatibility check. */
+  function runDiagnostics() {
+    diagnosticsBtn.disabled = true;
+    diagnosticsResultEl.style.display = 'block';
+    diagnosticsResultEl.textContent = 'Running compatibility check...';
+
+    var requestId = 'diag-' + Date.now().toString(36);
+
+    chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
+      if (!tabs || tabs.length === 0) {
+        diagnosticsResultEl.textContent = 'No active tab found.';
+        diagnosticsBtn.disabled = false;
+        return;
+      }
+
+      chrome.tabs.sendMessage(tabs[0].id, { type: 'RUN_DIAGNOSTICS', payload: { requestId: requestId, runOverlayProbe: false } }, function (response) {
+        if (!chrome.runtime.lastError && response && response.success) {
+          displayDiagnosticsReport(response);
+
+        } else {
+          diagnosticsResultEl.textContent = 'Could not reach the tab: ' + (chrome.runtime.lastError ? chrome.runtime.lastError.message : 'Unknown error');
+        }
+
+        diagnosticsBtn.disabled = false;
+      });
+    });
+  }
+
+  /** Display a sanitized diagnostic report in the popup. */
+  function displayDiagnosticsReport(report) {
+    var parts = [];
+
+    // Page match.
+    parts.push('<strong>Page type:</strong> ' + escapeHtml(report.pageType));
+
+    // Check summary.
+    if (report.checks) {
+      for (var checkName in report.checks) {
+        if (report.checks.hasOwnProperty(checkName)) {
+          var check = report.checks[checkName];
+          parts.push('<strong>' + escapeHtml(checkName) + ':</strong> <span style="color:' + (check.result === 'pass' ? '#22c55e' : check.result === 'fail' ? '#ef4444' : '#f59e0b') + '">' + escapeHtml(check.result.toUpperCase()) + '</span> — ' + escapeHtml(check.detail));
+        }
+      }
+    }
+
+    diagnosticsResultEl.innerHTML = parts.join('<br>');
+  }
+
+  // ---------- Status display ----------------------------------------------
+
+  /** Update the status text in the footer. */
+  function updateStatus(message) {
+    featureCountEl.textContent = message;
+  }
+
+  /** Update the Paris roadworks section UI based on current status. */
+  function updateParisUI() {
+    switch (parisStatus.status) {
+      case 'idle':
+        parisInfo.textContent = 'Click "Refresh" to load Paris roadworks data';
+        break;
+      case 'loaded':
+        parisInfo.textContent = parisStatus.featureCount + ' active records — Updated ' + (parisStatus.fetchedAt ? formatTimestamp(parisStatus.fetchedAt) : '');
+        break;
+      case 'stale':
+        parisInfo.textContent = 'Cached data: ' + parisStatus.featureCount + ' records (stale, last refresh: ' + (parisStatus.fetchedAt ? formatTimestamp(parisStatus.fetchedAt) : '') + ')';
+        break;
+      case 'error':
+        parisInfo.textContent = 'Refresh failed: Paris data unavailable';
+        break;
+      case 'empty':
+        parisInfo.textContent = 'No active records found';
+        break;
+    }
+  }
+
+  // ---------- User preferences ------------------------------------------
+
+  /** Load user preferences from chrome.storage.local. */
+  function loadUserPreferences() {
+    chrome.storage.local.get(['komootOverlay_prefs'], function (result) {
+      if (result.komootOverlay_prefs) {
+        var prefs = result.komootOverlay_prefs;
+
+        if (prefs.lineColor) userPreferences.lineColor = prefs.lineColor;
+        if (prefs.lineWidth) userPreferences.lineWidth = parseFloat(prefs.lineWidth);
+        if (prefs.fillColor) userPreferences.fillColor = prefs.fillColor;
+        if (prefs.fillOpacity) userPreferences.fillOpacity = parseInt(prefs.fillOpacity);
+      }
+    });
+  }
+
+  /** Save user preferences to chrome.storage.local. */
+  function saveUserPreferences() {
+    chrome.storage.local.set({ komootOverlay_prefs: userPreferences });
+  }
+
+  // ---------- Utility helpers -------------------------------------------
+
+  /** Validate a GeoJSON FeatureCollection (mirrors content.js validation). */
+  function validateGeoJSON(geojson) {
+    if (!geojson) return 'No GeoJSON data provided';
+
+    if (typeof geojson !== 'object') return 'GeoJSON must be a JSON object';
+
+    if (geojson.type !== 'FeatureCollection') return 'GeoJSON must be a FeatureCollection';
+
+    if (!Array.isArray(geojson.features)) return 'FeatureCollection must have a "features" array';
+
+    if (geojson.features.length > 50000) return 'Too many features (' + geojson.features.length + '). Maximum is 50,000.';
+
+    return null;
+  }
+
+  /** Escape HTML special characters for safe display. */
+  function escapeHtml(text) {
+    if (typeof text !== 'string') return '';
+
+    var map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
+    return text.replace(/[&<>"']/g, function (ch) { return map[ch]; });
+  }
+
+  /** Format a timestamp for human-readable display. */
+  function formatTimestamp(timestamp) {
+    if (!timestamp) return 'unknown';
+
+    var date = new Date(timestamp);
+    var day = date.getDate();
+    var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    return day + ' ' + months[date.getMonth()] + ' ' + date.getFullYear();
+  }
+
+  /** Format a file size in human-readable form. */
+  function formatFileSize(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / 1024 / 1024).toFixed(1) + ' MB';
+  }
+
+  // ---------- Start on DOM ready ------------------------------------------
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+
+})();

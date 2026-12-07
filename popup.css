@@ -1,0 +1,231 @@
+/* === Base styles === */
+
+:root {
+  --color-bg: #ffffff;
+  --color-text: #1a1a1a;
+  --color-muted: #6b7280;
+  --color-border: #e5e7eb;
+  --color-primary: #2c5f2d;
+  --color-primary-hover: #1e4020;
+  --color-secondary: #f3f4f6;
+  --color-warning: #f59e0b;
+  --color-error: #ef4444;
+  --radius: 6px;
+  --font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: var(--font-family);
+  font-size: 13px;
+  color: var(--color-text);
+  background: var(--color-bg);
+  width: 320px;
+}
+
+/* === Screen reader only === */
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0,0,0,0); border: 0;
+}
+
+/* === Header === */
+
+header {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+header h1 {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* === Sections === */
+
+.section {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+/* === Buttons === */
+
+.btn {
+  display: inline-block;
+  padding: 6px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-secondary);
+  color: var(--color-text);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.btn:hover { background: #d1d5db; }
+
+.btn-primary {
+  width: 100%;
+  background: var(--color-primary);
+  color: #fff;
+  border-color: var(--color-primary);
+}
+
+.btn-primary:hover { background: var(--color-primary-hover); }
+
+.btn-secondary {
+  white-space: nowrap;
+}
+
+.btn-small {
+  padding: 4px 8px;
+  font-size: 11px;
+}
+
+.btn-toggle {
+  flex: 1;
+  text-align: center;
+}
+
+.btn-toggle.active {
+  background: var(--color-primary);
+  color: #fff;
+  border-color: var(--color-primary);
+}
+
+/* === URL input row === */
+
+.url-input-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.url-input-row input[type="url"] {
+  flex: 1;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  font-size: 12px;
+}
+
+/* === Paris section === */
+
+.preset-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.preset-header input[type="checkbox"] {
+  width: auto;
+}
+
+.status-text {
+  color: var(--color-muted);
+  font-size: 11px;
+  margin-top: 6px;
+}
+
+.paris-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+/* === Collapsible (layer settings) === */
+
+.collapsible {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.collapsible summary {
+  padding: 10px 14px;
+  cursor: pointer;
+  font-weight: 500;
+  user-select: none;
+}
+
+.collapsible-content { padding: 10px 14px; }
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.setting-row label { flex: 1; font-size: 11px; }
+
+.setting-row input[type="color"] {
+  width: 32px; height: 24px; border: 1px solid var(--color-border);
+  border-radius: 3px; cursor: pointer; padding: 0; background: none;
+}
+
+.setting-row input[type="range"] { flex: 2; }
+
+.setting-value { font-size: 10px; color: var(--color-muted); min-width: 45px; text-align: right; }
+
+/* === Toggle group (ON/OFF) === */
+
+.toggle-group {
+  display: flex;
+  gap: 6px;
+}
+
+/* === Footer === */
+
+.footer {
+  padding: 10px 14px;
+}
+
+#diagnostics-result { margin-top: 6px; }
+
+/* === Modal (Paris details) === */
+
+.modal {
+  position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+  background: rgba(0,0,0,0.5); display: flex; align-items: center;
+  justify-content: center; z-index: 1000;
+}
+
+.modal-content {
+  background: var(--color-bg); border-radius: var(--radius);
+  padding: 16px; max-width: 300px; width: 90%;
+  max-height: 80vh; overflow-y: auto; position: relative;
+}
+
+.modal-close {
+  position: absolute; top: 8px; right: 12px; font-size: 20px;
+  cursor: pointer; color: var(--color-muted);
+}
+
+#paris-legend { margin: 10px 0; }
+
+.legend-item {
+  display: flex; align-items: center; gap: 8px; padding: 3px 0;
+  font-size: 11px;
+}
+
+.legend-color { width: 16px; height: 12px; border-radius: 2px; }
+
+.attribution {
+  font-size: 10px; color: var(--color-muted); line-height: 1.4;
+}
+
+.attribution a { color: var(--color-primary); }
+
+/* === Tooltip (feature details) === */
+
+.tooltip {
+  position: fixed; z-index: 999; background: #1f2937; color: #fff;
+  padding: 8px 10px; border-radius: var(--radius); font-size: 11px;
+  max-width: 260px; line-height: 1.4; pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+}
+
+.tooltip .tooltip-title { font-weight: 600; margin-bottom: 4px; }
+.tooltip .tooltip-prop { display: flex; gap: 6px; margin-top: 2px; }
+.tooltip .tooltip-label { color: #9ca3af; min-width: 70px; }
