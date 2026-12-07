@@ -92,7 +92,11 @@
     parisDateFilter.addEventListener('change', function () {
       userPreferences.parisDateFilter = parisDateFilter.checked;
       saveUserPreferences();
-      refreshParisData();
+      if (parisToggle.checked) {
+        activateParisOverlay();
+      } else {
+        refreshParisData();
+      }
     });
 
     // Layer settings.
@@ -294,12 +298,24 @@
 
   /** Activate or deactivate the Paris roadworks overlay on the map. */
   function activateParisOverlay() {
+    updateStatus('Loading Paris roadworks...');
     chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
-      if (!tabs || tabs.length === 0) return;
+      if (chrome.runtime.lastError) {
+        updateStatus('Could not find the active tab: ' + chrome.runtime.lastError.message);
+        return;
+      }
+      if (!tabs || tabs.length === 0) {
+        updateStatus('No active tab found.');
+        return;
+      }
 
       // Load cached Paris data and send to the tab.
       chrome.runtime.sendMessage({ type: 'GET_PARIS_DATA', payload: { dateFilter: userPreferences.parisDateFilter } }, function (response) {
-        if (!chrome.runtime.lastError && response && response.success && response.geojson) {
+        if (chrome.runtime.lastError) {
+          updateStatus('Could not retrieve Paris data: ' + chrome.runtime.lastError.message);
+          return;
+        }
+        if (response && response.success && response.geojson) {
           var layerId = 'paris-roadworks';
           var config = buildConfigFromSettings();
 
@@ -316,15 +332,20 @@
           config.visible = true;
 
           chrome.tabs.sendMessage(tabs[0].id, { type: 'LOAD_GEOJSON', payload: { layerId: layerId, geojson: response.geojson, config: config } }, function (loadResponse) {
-            if (!chrome.runtime.lastError && loadResponse && loadResponse.success) {
-              updateStatus('Paris roadworks: ' + response.featureCount + ' features loaded');
+            if (chrome.runtime.lastError) {
+              updateStatus('Could not reach the Komoot page script: ' + chrome.runtime.lastError.message);
+            } else if (loadResponse && loadResponse.success) {
+              var featureCount = typeof response.featureCount === 'number'
+                ? response.featureCount
+                : response.geojson.features.length;
+              updateStatus('Paris roadworks: ' + featureCount + ' features loaded');
             } else {
-              updateStatus('Failed to load Paris overlay: ' + (loadResponse && loadResponse.error ? loadResponse.error : ''));
+              updateStatus('Failed to load Paris overlay: ' + (loadResponse && loadResponse.error ? loadResponse.error : 'No response from the page script'));
             }
           });
 
         } else {
-          updateStatus('No Paris data available. Try refreshing.');
+          updateStatus('No Paris data available. ' + (response && response.error ? response.error : 'Try refreshing.'));
         }
       });
     });
@@ -332,12 +353,24 @@
 
   /** Deactivate the Paris roadworks overlay on the map. */
   function deactivateParisOverlay() {
+    updateStatus('Removing Paris roadworks...');
     chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
-      if (!tabs || tabs.length === 0) return;
+      if (chrome.runtime.lastError) {
+        updateStatus('Could not find the active tab: ' + chrome.runtime.lastError.message);
+        return;
+      }
+      if (!tabs || tabs.length === 0) {
+        updateStatus('No active tab found.');
+        return;
+      }
 
       chrome.tabs.sendMessage(tabs[0].id, { type: 'REMOVE_LAYER', payload: { layerId: 'paris-roadworks' } }, function (response) {
-        if (!chrome.runtime.lastError && response && response.success) {
+        if (chrome.runtime.lastError) {
+          updateStatus('Could not reach the Komoot page script: ' + chrome.runtime.lastError.message);
+        } else if (response && response.success) {
           updateStatus('Paris roadworks removed');
+        } else {
+          updateStatus('Could not remove Paris roadworks: ' + (response && response.error ? response.error : 'No response from the page script'));
         }
       });
     });

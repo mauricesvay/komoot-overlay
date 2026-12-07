@@ -18,21 +18,36 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://www.komoot.com/plan", "https://www.komoot.com/tour/*/edit"],
+      "matches": [
+        "https://www.komoot.com/plan*",
+        "https://www.komoot.com/tour/*/edit*",
+        "https://www.komoot.com/*/plan*",
+        "https://www.komoot.com/*/tour/*/edit*"
+      ],
       "js": ["content.js"],
       "css": [],
       "run_at": "document_idle",
       "all_frames": false
     },
     {
-      "matches": ["https://www.komoot.com/plan", "https://www.komoot.com/tour/*/edit"],
+      "matches": [
+        "https://www.komoot.com/plan*",
+        "https://www.komoot.com/tour/*/edit*",
+        "https://www.komoot.com/*/plan*",
+        "https://www.komoot.com/*/tour/*/edit*"
+      ],
       "js": ["page-world.js"],
       "run_at": "document_idle",
       "all_frames": false,
       "world": "MAIN"
     },
     {
-      "matches": ["https://www.komoot.com/plan", "https://www.komoot.com/tour/*/edit"],
+      "matches": [
+        "https://www.komoot.com/plan*",
+        "https://www.komoot.com/tour/*/edit*",
+        "https://www.komoot.com/*/plan*",
+        "https://www.komoot.com/*/tour/*/edit*"
+      ],
       "js": ["diagnostics.js"],
       "run_at": "document_idle",
       "all_frames": false,

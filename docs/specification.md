@@ -9,8 +9,8 @@ A Chrome/Chromium Manifest V3 extension that displays geographic overlays on Kom
 The extension detects the current Komoot map, adds GeoJSON sources and layers above the base map, and keeps those layers after Komoot SPA navigation and style changes. It must not mutate Komoot's routing or base-map style.
 
 ### 1.1 Target URL
-- `https://www.komoot.com/plan` (route planner)
-- `https://www.komoot.com/tour/<tour-id>/edit` (editing an existing route)
+- `https://www.komoot.com/plan/...` and `https://www.komoot.com/<locale>/plan/...` (route planner)
+- `https://www.komoot.com/tour/<tour-id>/edit` and `https://www.komoot.com/<locale>/tour/<tour-id>/edit` (editing an existing route)
 
 Both route-planning views use the same overlay lifecycle. The tour ID and edit state must not be used to identify or modify the overlay; overlays are rendered independently above the active map. The extension must not assume that latitude, longitude, or zoom are encoded in the URL. Pan/zoom state must be obtained from the active map adapter, if needed, rather than parsed from the route or URL.
 
@@ -176,7 +176,7 @@ The popup opens when the user clicks the extension icon:
 ### 3.2 User Flow
 
 1. **Install** the extension from Chrome Web Store
-2. **Open** `https://www.komoot.com/plan`, a `https://www.komoot.com/tour/<tour-id>/edit` page, or another supported Komoot map page
+2. **Open** the route planner or tour editor, with or without a locale prefix (for example, `/fr-fr/plan/...`)
 3. **Click** the extension icon in the toolbar
 4. **Enable Paris roadworks** or load GeoJSON via file picker/URL
 5. **Configure** colors, opacity, date/status filters, and layer types
@@ -220,7 +220,7 @@ Requirements:
 Diagnostic mode is a development/compatibility feature for confirming how Komoot's map behaves without requiring users to inspect DevTools. It is off by default and can be started from the popup on the active Komoot tab.
 
 The report should include separate pass/fail/inconclusive results for:
-- Supported page match (`/plan` or `/tour/<id>/edit`), reported as a page type only.
+- Supported page match (`/[<locale>/]plan/...` or `/[<locale>/]tour/<id>/edit`), reported as a page type only.
 - Map canvas presence, dimensions, and available rendering context.
 - Map-library identification evidence, distinguishing a confirmed exposed API from URL/script-name hints.
 - Read-only map discovery hints: map-related global names and types, sanitized script asset origin/filenames, and map-canvas DOM ancestry using tag/class names only.

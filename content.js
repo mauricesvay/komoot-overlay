@@ -308,11 +308,11 @@
     var runOverlayProbe = payload.runOverlayProbe === true;
 
     var pageType = '/unknown';
-    var path = window.location.pathname;
+    var path = window.location.pathname.replace(/^\/[a-z]{2}(?:-[a-z]{2})?(?=\/)/i, '');
 
-    if (path === '/plan' || path.startsWith('/plan?')) {
+    if (/^\/plan(?:\/|$)/.test(path)) {
       pageType = 'plan';
-    } else if (/^\/tour\/[^/]+\/edit(\/.*)?$/.test(path)) {
+    } else if (/^\/tour\/[^/]+\/edit(?:\/|$)/.test(path)) {
       pageType = 'tour_edit';
     }
 

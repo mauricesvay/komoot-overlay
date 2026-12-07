@@ -64,14 +64,14 @@
 
   /** Detect the current Komoot page type (route planner or tour edit). */
   function detectPageType() {
-    var path = window.location.pathname;
+    var path = window.location.pathname.replace(/^\/[a-z]{2}(?:-[a-z]{2})?(?=\/)/i, '');
 
-    if (path === '/plan' || path.startsWith('/plan?')) {
+    if (/^\/plan(?:\/|$)/.test(path)) {
       return 'plan';
     }
 
     // Match /tour/<id>/edit pattern.
-    if (/^\/tour\/[^/]+\/edit(\/.*)?$/.test(path)) {
+    if (/^\/tour\/[^/]+\/edit(?:\/|$)/.test(path)) {
       return 'tour_edit';
     }
 
