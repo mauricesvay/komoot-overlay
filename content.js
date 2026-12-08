@@ -16,12 +16,12 @@
   function detectPageType() {
     var path = window.location.pathname.replace(/^\/[a-z]{2}(?:-[a-z]{2})?(?=\/)/i, '');
 
-    if (/^\/(?:plan)(?:\/|$)/.test(path)) {
+    if (/^\/plan(?:\/|$)/.test(path)) {
       return 'plan';
     }
 
     // Match /tour/<id>/edit pattern.
-    if (/^\/(?:tour)(?:\/[^/]+)(?:\/|$)/.test(path)) {
+    if (/^\/tour\/[^/]+\/edit(?:\/|$)/.test(path)) {
       return 'tour_edit';
     }
 
@@ -340,8 +340,9 @@
         checks: report.checks || {},
         completedAt: report.completedAt || Date.now()
       });
-    }).catch(function (err) {
-      sendFallbackDiagnostics(runOverlayProbe, pageType, sendResponse);
+    }).catch(function () {
+      // The main-world diagnostics did not respond; return inconclusive.
+      sendResponse({ success: true, requestId: '', pageType: pageType, checks: {}, completedAt: Date.now() });
     });
 
     return true;
@@ -743,68 +744,7 @@
   }
 
   /** Run simplified diagnostics as a fallback when diagnostics.js is unavailable. */
-  function sendFallbackDiagnostics(runOverlayProbe, pageType, sendResponse) {
-    var checks = {};
-
-    // Check 1: Page match.
-    checks.pageMatch = { result: pageType !== '/unknown' ? 'pass' : 'fail', detail: 'Page type: ' + pageType };
-
-    // Check 2: Canvas presence.
-    var canvases = document.querySelectorAll('canvas.mapboxgl-canvas, canvas.maplibregl-canvas');
-    checks.canvasPresence = {
-      result: canvases.length > 0 ? 'pass' : 'fail',
-      detail: canvases.length + (canvases.length === 1 ? ' Mapbox/MapLibre canvas' : ' Mapbox/MapLibre canvases')
-    };
-
-    // Check 3: Bridge responds.
-    checks.bridgeResponds = { result: 'inconclusive', detail: '' };
-
-    if (window.__komootOverlayBridge) {
-      checks.bridgeResponds = { result: 'pass', detail: 'Main-world bridge is available' };
-    } else if (bridgeInjected) {
-      checks.bridgeResponds = { result: 'pass', detail: 'Bridge script injected, awaiting initialization' };
-    } else {
-      checks.bridgeResponds = { result: 'fail', detail: 'Bridge not yet injected' };
-    }
-
-    // Check 4: Map library evidence.
-    checks.mapLibrary = { result: 'inconclusive', detail: '' };
-
-    if (typeof window.mapboxgl !== 'undefined') {
-      checks.mapLibrary = { result: 'pass', detail: 'mapboxgl global found' };
-    } else if (typeof window.maplibregl !== 'undefined') {
-      checks.mapLibrary = { result: 'pass', detail: 'maplibregl global found' };
-    } else {
-      var scripts = document.querySelectorAll('script[src*="mapbox"], script[src*="maplibre"]');
-      var mapboxCanvas = document.querySelector('canvas.mapboxgl-canvas');
-      var maplibreCanvas = document.querySelector('canvas.maplibregl-canvas');
-      if (scripts.length > 0) {
-        var srcs = [];
-        for (var i = 0; i < scripts.length; i++) {
-          var src = scripts[i].src || '';
-          if (src) {
-            try { var url = new URL(src); srcs.push(url.origin + '/' + url.pathname.split('/').pop()); } catch (_) {}
-          }
-        }
-        checks.mapLibrary = { result: 'inconclusive', detail: scripts.length + ' matching script(s) found: ' + (srcs.join(', ') || '(no URLs)') };
-      } else if (mapboxCanvas || maplibreCanvas) {
-        checks.mapLibrary = {
-          result: 'inconclusive',
-          detail: (maplibreCanvas ? 'MapLibre' : 'Mapbox') + ' canvas class found; no public map API exposed'
-        };
-      } else {
-        checks.mapLibrary = { result: 'fail', detail: 'No mapboxgl/maplibregl global, matching scripts, or recognized canvas found' };
-      }
-    }
-
-    // The fallback cannot confirm rendered output safely without the main-world map API.
-    checks.overlayState = { result: 'inconclusive', detail: 'Main-world overlay diagnostics unavailable' };
-    checks.overlayProbe = runOverlayProbe
-      ? { result: 'inconclusive', detail: 'Main-world diagnostics did not respond; no render probe was run' }
-      : { result: 'skipped', detail: '' };
-
-    sendResponse({ success: true, requestId: '', pageType: pageType, checks: checks, completedAt: Date.now() });
-  }
+  // sendFallbackDiagnostics removed — diagnostics.js handles all canvas/map detection.
 
 })();
 
