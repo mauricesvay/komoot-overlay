@@ -2,7 +2,21 @@
 
 A Chrome extension that displays GeoJSON overlays on Komoot route-planning and tour-editing maps. It can load a local GeoJSON file, fetch a GeoJSON URL, or show Paris roadworks data.
 
-## Run from source in Chrome
+## Run unpackaged in Chrome
+
+For development and quick iteration, you can run the extension as an **unpackaged** (sideloaded) Chrome extension directly from source — no build step required.
+
+1. Open `chrome://extensions` in desktop Chrome.
+2. Turn on **Developer mode** (toggle in the top-right corner).
+3. Click **Load unpacked** and select the repository root directory (the one containing `manifest.json`).
+4. If Chrome prompts for access, allow the permissions needed for Komoot and the Paris data source.
+5. Open a Komoot route planner (`https://www.komoot.com/plan/...`) or tour editor (`https://www.komoot.com/tour/.../edit`), then click the extension icon.
+
+The unpackaged extension works identically to a built one, except icons remain SVG rather than PNG. To update after editing source files:
+- Click the extension's **Reload** button on `chrome://extensions`.
+- Refresh the Komoot page; content scripts reattach when the page loads.
+
+## Run from source in Chrome (built)
 
 The extension uses Manifest V3. Building the Chrome-ready copy also converts the source SVG icons into PNG files, which Chrome requires for extension icons.
 

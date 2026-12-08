@@ -345,14 +345,20 @@
   function handleSetTooltipEnabled(payload, sendResponse) {
     var enabled = payload.enabled !== false;
 
+    console.log('[komoot-overlay:debug] content.js SET_TOOLTIP_ENABLED received, enabled:', enabled);
+
     sendToMainWorld('setTooltipEnabled', { enabled: enabled }).then(function () {
+      console.log('[komoot-overlay:debug] setTooltipEnabled succeeded, now registering tooltip handler');
       // Also register the tooltip handler if enabling.
       sendToMainWorld('registerTooltipHandler', {}).then(function () {
+        console.log('[komoot-overlay:debug] registerTooltipHandler succeeded');
         sendResponse({ success: true, enabled: enabled });
       }).catch(function (err) {
+        console.warn('[komoot-overlay:debug] registerTooltipHandler failed:', err.message);
         sendResponse({ success: false, error: err.message });
       });
     }).catch(function (err) {
+      console.warn('[komoot-overlay:debug] setTooltipEnabled failed:', err.message);
       sendResponse({ success: false, error: err.message });
     });
 

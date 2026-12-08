@@ -22,6 +22,7 @@
   /** Inject tooltip styles into the page (once). */
   function injectTooltipStyles() {
     if (document.getElementById('komoot-overlay-tooltip-style')) return;
+    console.log('[komoot-overlay:debug] injecting tooltip styles');
     var style = document.createElement('style');
     style.id = 'komoot-overlay-tooltip-style';
     style.textContent = [
@@ -36,6 +37,7 @@
   /** Create the tooltip DOM element (once). */
   function ensureTooltipElement() {
     if (document.getElementById('komoot-overlay-tooltip')) return;
+    console.log('[komoot-overlay:debug] creating tooltip DOM element');
     injectTooltipStyles();
     var tt = document.createElement('div');
     tt.id = 'komoot-overlay-tooltip';
@@ -44,9 +46,13 @@
 
   /** Show the tooltip at screen coords with feature properties. */
   function showTooltip(properties, clientX, clientY) {
+    console.log('[komoot-overlay:debug] showTooltip called with properties:', Object.keys(properties), 'at', clientX, clientY);
     ensureTooltipElement();
     var tt = document.getElementById('komoot-overlay-tooltip');
-    if (!tt) return;
+    if (!tt) {
+      console.warn('[komoot-overlay:debug] tooltip element not found after ensureTooltipElement');
+      return;
+    }
 
     var keys = Object.keys(properties);
     // Skip common internal properties.
@@ -73,10 +79,12 @@
     }
 
     if (!html) {
+      console.log('[komoot-overlay:debug] no displayable properties, hiding tooltip');
       tt.style.display = 'none';
       return;
     }
 
+    console.log('[komoot-overlay:debug] tooltip HTML:', html.substring(0, 120));
     tt.innerHTML = html;
 
     // Position near cursor (offset to avoid covering the mouse).
@@ -84,8 +92,10 @@
     var pad = 15;
     var vw = window.innerWidth, vh = window.innerHeight;
     var tw = tt.offsetWidth, th = tt.offsetHeight;
+    console.log('[komoot-overlay:debug] tooltip dims:', tw, 'x', th, ', viewport:', vw, 'x', vh);
     var x = clientX + pad > vw - tw ? clientX - tw - pad : clientX + pad;
     var y = clientY + pad > vh - th ? clientY - th - pad : clientY + pad;
+    console.log('[komoot-overlay:debug] tooltip positioned at:', x, y);
     tt.style.left = x + 'px';
     tt.style.top = y + 'px';
   }
@@ -93,7 +103,10 @@
   /** Hide the tooltip. */
   function hideTooltip() {
     var tt = document.getElementById('komoot-overlay-tooltip');
-    if (tt) tt.style.display = 'none';
+    if (tt) {
+      console.log('[komoot-overlay:debug] hiding tooltip');
+      tt.style.display = 'none';
+    }
   }
 
   /** Escape HTML special characters. */
@@ -848,6 +861,7 @@
 
       if (detail.action === 'registerTooltipHandler') {
         // Set up a mousemove listener on the map to show tooltips.
+        console.log('[komoot-overlay:debug] registerTooltipHandler called');
         var layerIds = [];
         for (var oid in activeOverlayDefinitions) {
           if (!activeOverlayDefinitions.hasOwnProperty(oid)) continue;
@@ -862,28 +876,36 @@
           try { map.off('mousemove', tooltipMouseHandler); } catch (_) {}
         }
 
+        console.log('[komoot-overlay:debug] layerIds for tooltip:', layerIds);
+
         tooltipMouseHandler = function (e) {
+          console.log('[komoot-overlay:debug] map mousemove fired, tooltipEnabled:', tooltipEnabled);
           if (!tooltipEnabled || !layerIds.length) {
+            console.log('[komoot-overlay:debug] hiding tooltip (enabled:', tooltipEnabled, ', layerIds.length:', layerIds.length + ')');
             hideTooltip();
             return;
           }
 
           var features = map.queryRenderedFeatures(e.point, { layers: layerIds });
+          console.log('[komoot-overlay:debug] queryRenderedFeatures returned', features ? features.length : 0, 'features');
 
           if (features && features.length > 0) {
+            console.log('[komoot-overlay:debug] showing tooltip with properties:', Object.keys(features[0].properties));
             // Show properties from the first hit feature.
             showTooltip(features[0].properties, e.originalEvent.clientX, e.originalEvent.clientY);
           } else {
+            console.log('[komoot-overlay:debug] no features at point, hiding tooltip');
             hideTooltip();
           }
         };
 
-        try { map.on('mousemove', tooltipMouseHandler); } catch (_) {}
+        try { map.on('mousemove', tooltipMouseHandler); console.log('[komoot-overlay:debug] mousemove listener registered'); } catch (err) { console.warn('[komoot-overlay:debug] failed to register mousemove:', err.message); }
         dispatchBridgeResponse(requestId, { registered: true });
         return;
       }
 
       if (detail.action === 'setTooltipEnabled') {
+        console.log('[komoot-overlay:debug] setTooltipEnabled called with:', payload.enabled);
         tooltipEnabled = payload.enabled;
         dispatchBridgeResponse(requestId, { enabled: tooltipEnabled });
         return;
