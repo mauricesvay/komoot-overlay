@@ -173,6 +173,14 @@
           handleRunDiagnostics(message.payload, sendResponse);
           return true;
 
+        case 'SET_TOOLTIP_ENABLED':
+          handleSetTooltipEnabled(message.payload, sendResponse);
+          return true;
+
+        case 'UPDATE_PAINT':
+          handleUpdatePaint(message.payload, sendResponse);
+          return true;
+
         default:
           sendResponse({ success: false, error: 'Unknown message type: ' + message.type });
           return false;
@@ -328,6 +336,60 @@
     }).catch(function () {
       // The main-world diagnostics did not respond; return inconclusive.
       sendResponse({ success: true, requestId: '', pageType: pageType, checks: {}, completedAt: Date.now() });
+    });
+
+    return true;
+  }
+
+  /** Process a SET_TOOLTIP_ENABLED message from the popup. */
+  function handleSetTooltipEnabled(payload, sendResponse) {
+    var enabled = payload.enabled !== false;
+
+    sendToMainWorld('setTooltipEnabled', { enabled: enabled }).then(function () {
+      // Also register the tooltip handler if enabling.
+      sendToMainWorld('registerTooltipHandler', {}).then(function () {
+        sendResponse({ success: true, enabled: enabled });
+      }).catch(function (err) {
+        sendResponse({ success: false, error: err.message });
+      });
+    }).catch(function (err) {
+      sendResponse({ success: false, error: err.message });
+    });
+
+    return true;
+  }
+
+  /** Process a UPDATE_PAINT message: re-apply layer definitions with new paint properties. */
+  function handleUpdatePaint(payload, sendResponse) {
+    var layerId = payload.layerId;
+
+    if (!activeOverlays[layerId]) {
+      sendResponse({ success: false, error: 'Layer not found' });
+      return;
+    }
+
+    var overlay = activeOverlays[layerId];
+    // Build fresh layer definitions with updated paint.
+    var newLayers = splitGeometryTypes(layerId, overlay.geojson, payload.config || {});
+
+    getAdapterOrCreate(function (adapter) {
+      if (!adapter) {
+        sendResponse({ success: false, error: 'Map not ready' });
+        return;
+      }
+      sendToMainWorld('applyOverlay', {
+        layerId: layerId,
+        sourceId: overlay.sourceId,
+        geojson: overlay.geojson,
+        layers: newLayers
+      }).then(function () {
+        // Store updated layer definitions.
+        overlay.layers = newLayers;
+        persistActiveOverlays();
+        sendResponse({ success: true, layerId: layerId });
+      }).catch(function (err) {
+        sendResponse({ success: false, error: err.message });
+      });
     });
 
     return true;

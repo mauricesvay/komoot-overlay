@@ -27,6 +27,10 @@
   var fillOpacityRange = document.getElementById('fill-opacity-range');
   var fillWithValue = document.getElementById('fill-opacity-value');
 
+  // ---------- Tooltip toggle ----------------------------------------------
+
+  var tooltipToggle = document.getElementById('tooltip-toggle');
+
   var overlayOnBtn = document.getElementById('overlay-on-btn');
   var overlayOffBtn = document.getElementById('overlay-off-btn');
 
@@ -45,7 +49,8 @@
     fillColor: '#ff1493',
     fillOpacity: 30,
     parisEnabled: false,
-    parisDateFilter: false
+    parisDateFilter: false,
+    tooltipEnabled: false
   };
 
   // ---------- Initialization ----------------------------------------------
@@ -99,10 +104,17 @@
     });
 
     // Layer settings.
-    lineColorPick.addEventListener('input', function () { userPreferences.lineColor = lineColorPick.value; saveUserPreferences(); });
-    lineWidthRange.addEventListener('input', function () { updateSettingDisplay(lineWidthRange, lineWithValue, 'px'); userPreferences.lineWidth = parseFloat(lineWidthRange.value); saveUserPreferences(); });
-    fillColorPick.addEventListener('input', function () { userPreferences.fillColor = fillColorPick.value; saveUserPreferences(); });
-    fillOpacityRange.addEventListener('input', function () { updateSettingDisplay(fillOpacityRange, fillWithValue, '%'); userPreferences.fillOpacity = parseInt(fillOpacityRange.value); saveUserPreferences(); });
+    lineColorPick.addEventListener('input', function () { userPreferences.lineColor = lineColorPick.value; saveUserPreferences(); sendPaintUpdate(); });
+    lineWidthRange.addEventListener('input', function () { updateSettingDisplay(lineWidthRange, lineWithValue, 'px'); userPreferences.lineWidth = parseFloat(lineWidthRange.value); saveUserPreferences(); sendPaintUpdate(); });
+    fillColorPick.addEventListener('input', function () { userPreferences.fillColor = fillColorPick.value; saveUserPreferences(); sendPaintUpdate(); });
+    fillOpacityRange.addEventListener('input', function () { updateSettingDisplay(fillOpacityRange, fillWithValue, '%'); userPreferences.fillOpacity = parseInt(fillOpacityRange.value); saveUserPreferences(); sendPaintUpdate(); });
+
+    // Tooltip toggle.
+    tooltipToggle.addEventListener('change', function () {
+      userPreferences.tooltipEnabled = tooltipToggle.checked;
+      saveUserPreferences();
+      sendTooltipToTab(tooltipToggle.checked);
+    });
 
     // Overlay toggle.
     overlayOnBtn.addEventListener('click', function () { setOverlayVisible(true); });
@@ -410,6 +422,7 @@
     fillWithValue.textContent = userPreferences.fillOpacity + '%';
     parisDateFilter.checked = userPreferences.parisDateFilter;
     parisToggle.checked = userPreferences.parisEnabled;
+    tooltipToggle.checked = !!userPreferences.tooltipEnabled;
   }
 
   /** Update the display value for a range input. */
@@ -466,6 +479,48 @@
         }
 
         applyVisibility(response.overlays[response.overlays.length - 1].layerId);
+      });
+    });
+  }
+
+  /** Send paint property updates to the currently loaded layer. */
+  function sendPaintUpdate() {
+    if (!currentLayerId) return;
+
+    var paint = {
+      lineColor: userPreferences.lineColor,
+      lineWidth: parseFloat(userPreferences.lineWidth),
+      fillColor: userPreferences.fillColor,
+      fillOpacity: parseInt(userPreferences.fillOpacity) / 100.0
+    };
+
+    chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
+      if (chrome.runtime.lastError || !tabs || tabs.length === 0) return;
+
+      chrome.tabs.sendMessage(tabs[0].id, {
+        type: 'UPDATE_PAINT',
+        payload: { layerId: currentLayerId, config: { paint: paint } }
+      }, function (response) {
+        if (chrome.runtime.lastError || !response || !response.success) {
+          console.warn('[komoot-overlay] Paint update failed:', response && response.error);
+        }
+      });
+    });
+  }
+
+  /** Send tooltip enable/disable to the active tab. */
+  function sendTooltipToTab(enabled) {
+    chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
+      if (chrome.runtime.lastError || !tabs || tabs.length === 0) return;
+
+      chrome.tabs.sendMessage(tabs[0].id, {
+        type: 'SET_TOOLTIP_ENABLED',
+        payload: { enabled: enabled }
+      }, function (response) {
+        if (chrome.runtime.lastError) return;
+        if (!response || !response.success) {
+          console.warn('[komoot-overlay] Tooltip toggle failed:', response && response.error);
+        }
       });
     });
   }
@@ -598,6 +653,7 @@
         if (prefs.fillOpacity) userPreferences.fillOpacity = parseInt(prefs.fillOpacity);
         if (typeof prefs.parisEnabled === 'boolean') userPreferences.parisEnabled = prefs.parisEnabled;
         if (typeof prefs.parisDateFilter === 'boolean') userPreferences.parisDateFilter = prefs.parisDateFilter;
+        if (typeof prefs.tooltipEnabled === 'boolean') userPreferences.tooltipEnabled = prefs.tooltipEnabled;
         applyLayerSettingsToUI();
       }
     });

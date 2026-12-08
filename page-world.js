@@ -17,6 +17,91 @@
     return 'komoot-overlay:' + prefix + ':' + id;
   }
 
+  // ---------- Tooltip -----------------------------------------------------
+
+  /** Inject tooltip styles into the page (once). */
+  function injectTooltipStyles() {
+    if (document.getElementById('komoot-overlay-tooltip-style')) return;
+    var style = document.createElement('style');
+    style.id = 'komoot-overlay-tooltip-style';
+    style.textContent = [
+      '#komoot-overlay-tooltip{position:fixed;z-index:9999;background:#1f2937;color:#fff;padding:8px 10px;border-radius:6px;font-size:11px;max-width:260px;line-height:1.4;pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.2);display:none}',
+      '#komoot-overlay-tooltip .tt-title{font-weight:600;margin-bottom:4px}',
+      '#komoot-overlay-tooltip .tt-prop{display:flex;gap:6px;margin-top:2px}',
+      '#komoot-overlay-tooltip .tt-label{color:#9ca3af;min-width:70px}'
+    ].join('');
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  /** Create the tooltip DOM element (once). */
+  function ensureTooltipElement() {
+    if (document.getElementById('komoot-overlay-tooltip')) return;
+    injectTooltipStyles();
+    var tt = document.createElement('div');
+    tt.id = 'komoot-overlay-tooltip';
+    document.body.appendChild(tt);
+  }
+
+  /** Show the tooltip at screen coords with feature properties. */
+  function showTooltip(properties, clientX, clientY) {
+    ensureTooltipElement();
+    var tt = document.getElementById('komoot-overlay-tooltip');
+    if (!tt) return;
+
+    var keys = Object.keys(properties);
+    // Skip common internal properties.
+    keys = keys.filter(function (k) {
+      var lower = k.toLowerCase();
+      return lower !== 'id' && lower !== '_id';
+    });
+
+    // Sort: properties starting with 'name' first, then alphabetical.
+    keys.sort(function (a, b) {
+      var aName = /^name$/i.test(a);
+      var bName = /^name$/i.test(b);
+      if (aName && !bName) return -1;
+      if (!aName && bName) return 1;
+      return a.localeCompare(b);
+    });
+
+    var html = '';
+    for (var i = 0; i < keys.length; i++) {
+      var val = properties[keys[i]];
+      // Skip empty/null/boolean values.
+      if (val == null || val === '' || typeof val === 'boolean') continue;
+      html += '<div class="tt-prop"><span class="tt-label">' + escapeHtml(keys[i]) + ':</span><span>' + escapeHtml(String(val)) + '</span></div>';
+    }
+
+    if (!html) {
+      tt.style.display = 'none';
+      return;
+    }
+
+    tt.innerHTML = html;
+
+    // Position near cursor (offset to avoid covering the mouse).
+    tt.style.display = 'block';
+    var pad = 15;
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var tw = tt.offsetWidth, th = tt.offsetHeight;
+    var x = clientX + pad > vw - tw ? clientX - tw - pad : clientX + pad;
+    var y = clientY + pad > vh - th ? clientY - th - pad : clientY + pad;
+    tt.style.left = x + 'px';
+    tt.style.top = y + 'px';
+  }
+
+  /** Hide the tooltip. */
+  function hideTooltip() {
+    var tt = document.getElementById('komoot-overlay-tooltip');
+    if (tt) tt.style.display = 'none';
+  }
+
+  /** Escape HTML special characters. */
+  function escapeHtml(text) {
+    var map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
+    return String(text).replace(/[&<>"']/g, function (ch) { return map[ch]; });
+  }
+
   /** Extract map bounds from the active Mapbox instance, if available. */
   function getBounds(map) {
     try {
@@ -595,6 +680,12 @@
 
   var activeOverlayDefinitions = {};
 
+  // ---------- Tooltip state -----------------------------------------------
+  /** Whether tooltips are enabled on the map. */
+  var tooltipEnabled = false;
+  /** Cleanup function for the mousemove listener, or null. */
+  var tooltipMouseHandler = null;
+
   function getOverlayDiagnostics() {
     var map = currentAdapter ? currentAdapter._getMap() : null;
     if (!map) return { ready: false, overlayCount: 0, overlays: [] };
@@ -752,6 +843,49 @@
         }
         if (!currentAdapter) { clearMapInstancePolling(); }
         dispatchBridgeResponse(requestId, { removed: true });
+        return;
+      }
+
+      if (detail.action === 'registerTooltipHandler') {
+        // Set up a mousemove listener on the map to show tooltips.
+        var layerIds = [];
+        for (var oid in activeOverlayDefinitions) {
+          if (!activeOverlayDefinitions.hasOwnProperty(oid)) continue;
+          var ol = activeOverlayDefinitions[oid];
+          for (var li = 0; li < ol.layers.length; li++) {
+            layerIds.push(ol.layers[li].id);
+          }
+        }
+
+        // Remove any existing handler before registering a new one (e.g. after style reload).
+        if (tooltipMouseHandler) {
+          try { map.off('mousemove', tooltipMouseHandler); } catch (_) {}
+        }
+
+        tooltipMouseHandler = function (e) {
+          if (!tooltipEnabled || !layerIds.length) {
+            hideTooltip();
+            return;
+          }
+
+          var features = map.queryRenderedFeatures(e.point, { layers: layerIds });
+
+          if (features && features.length > 0) {
+            // Show properties from the first hit feature.
+            showTooltip(features[0].properties, e.originalEvent.clientX, e.originalEvent.clientY);
+          } else {
+            hideTooltip();
+          }
+        };
+
+        try { map.on('mousemove', tooltipMouseHandler); } catch (_) {}
+        dispatchBridgeResponse(requestId, { registered: true });
+        return;
+      }
+
+      if (detail.action === 'setTooltipEnabled') {
+        tooltipEnabled = payload.enabled;
+        dispatchBridgeResponse(requestId, { enabled: tooltipEnabled });
         return;
       }
 
