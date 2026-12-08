@@ -17,6 +17,10 @@ const packageFiles = [
   'popup.css'
 ];
 
+const libFiles = [
+  'validation.js',
+];
+
 function assertSafeRelativePath(relativePath) {
   if (
     typeof relativePath !== 'string' ||
@@ -70,6 +74,12 @@ async function build() {
     const sourcePath = path.join(rootDir, relativePath);
     await mkdir(path.dirname(path.join(packageDir, relativePath)), { recursive: true });
     await copyFile(sourcePath, path.join(packageDir, relativePath));
+  }
+
+  for (const relativePath of libFiles) {
+    const sourcePath = path.join(rootDir, 'lib', relativePath);
+    await mkdir(path.join(packageDir, 'lib'), { recursive: true });
+    await copyFile(sourcePath, path.join(packageDir, 'lib', relativePath));
   }
 
   for (const [size, relativePath] of Object.entries(manifest.icons)) {
