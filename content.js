@@ -10,6 +10,24 @@
 (function () {
   'use strict';
 
+  // ---------- Page type detection (shared) ---------------------------------
+
+  /** Detect the current Komoot page type (route planner or tour edit). */
+  function detectPageType() {
+    var path = window.location.pathname.replace(/^\/[a-z]{2}(?:-[a-z]{2})?(?=\/)/i, '');
+
+    if (/^\/(?:plan)(?:\/|$)/.test(path)) {
+      return 'plan';
+    }
+
+    // Match /tour/<id>/edit pattern.
+    if (/^\/(?:tour)(?:\/[^/]+)(?:\/|$)/.test(path)) {
+      return 'tour_edit';
+    }
+
+    return '/unknown';
+  }
+
   // ---------- State -------------------------------------------------------
 
 
@@ -311,14 +329,7 @@
     var requestId = payload.requestId || generateRequestId();
     var runOverlayProbe = payload.runOverlayProbe === true;
 
-    var pageType = '/unknown';
-    var path = window.location.pathname.replace(/^\/[a-z]{2}(?:-[a-z]{2})?(?=\/)/i, '');
-
-    if (/^\/plan(?:\/|$)/.test(path)) {
-      pageType = 'plan';
-    } else if (/^\/tour\/[^/]+\/edit(?:\/|$)/.test(path)) {
-      pageType = 'tour_edit';
-    }
+    var pageType = detectPageType();
 
     sendToMainWorld('runDiagnostics', { runOverlayProbe: runOverlayProbe }).then(function (response) {
       var report = response.payload || {};

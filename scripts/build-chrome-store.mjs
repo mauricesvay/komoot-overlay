@@ -19,6 +19,7 @@ const packageFiles = [
 
 const libFiles = [
   'validation.js',
+  'pageType.js',
 ];
 
 function assertSafeRelativePath(relativePath) {
