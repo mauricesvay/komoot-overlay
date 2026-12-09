@@ -58,3 +58,31 @@ After changing source files, rerun `npm run build:chrome-store`, click the exten
 5. In the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole/), create or select the extension, upload the ZIP, complete the listing and privacy disclosures, provide any requested permission justifications and store artwork, and submit it for review.
 
 For subsequent releases, increment the manifest version and rerun `npm run build:chrome-store` before uploading the new ZIP.
+
+## Run unpackaged in Firefox
+
+For development and quick iteration, you can run the extension as an **unpackaged** (sideloaded) Firefox extension directly from source — no build step required.
+
+1. Open `about:debugging` in Firefox.
+2. Click **This Firefox** in the sidebar, then **Load Temporary Add-on...**.
+3. Select `manifest.json` in the repository root directory (or select the `dist/firefox-store` directory for a built copy).
+4. Open a Komoot route planner (`https://www.komoot.com/plan/...`) or tour editor, then click the extension icon.
+
+The unpackaged extension works identically to a built one. To update after editing source files:
+- Reload the temporary add-on via `about:debugging` (click **Reload** next to it).
+- Refresh the Komoot page; content scripts reattach when the page loads.
+
+## Package for Firefox (AMO)
+
+1. Verify the extension works when loaded unpacked.
+2. Update the `version` and the `browser_specific_settings.gecko.id` in `manifest.json` for each release (the UUID must be unique per AMO submission).
+3. From the repository root, run:
+
+   ```sh
+   npm run build:firefox
+   ```
+
+   The command creates `dist/komoot-geojson-overlay-<version>-firefox.xpi` and the unpacked extension files in `dist/firefox-store`.
+4. Upload the `.xpi` file to the [Firefox Add-ons Developer Hub](https://addons.mozilla.org/developers/) and submit for review.
+
+For subsequent releases, increment the manifest version and rerun `npm run build:firefox` before uploading.
