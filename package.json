@@ -4,7 +4,8 @@
   "private": true,
   "description": "Build and package the Komoot GeoJSON Overlay Chrome extension",
   "scripts": {
-    "build:chrome-store": "node scripts/build-chrome-store.mjs"
+    "build:chrome-store": "node scripts/build-chrome-store.mjs",
+    "build:firefox": "node scripts/build-firefox.mjs"
   },
   "engines": {
     "node": ">=20"
