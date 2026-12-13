@@ -16,16 +16,11 @@
   // ---------- State -------------------------------------------------------
 
 
-  /** Whether the diagnostics module has been injected. */
-  var diagnosticsInjected = false;
   /** Map of layer IDs to their overlay definitions. */
   var activeOverlays = {};
 
   /** The current map adapter, once discovered. */
   var mapAdapter = null;
-
-  /** Whether the main-world bridge has been injected. */
-  var bridgeInjected = false;
 
   /** Map of request IDs to pending callbacks (for acknowledgements). */
   var pendingRequests = {};
@@ -34,31 +29,6 @@
   var MAX_PENDING_REQUESTS = 50;
 
   var persistedTabId = null;
-
-  // ---------- Main-world bridge injection ---------------------------------
-
-  /**
-   * Inject the page-world.js script into the main world (once per tab).
-   */
-  function injectMainWorldBridge() {
-    if (bridgeInjected) return;
-
-    try {
-      // Create a script element that loads page-world.js.
-      var script = document.createElement('script');
-      script.src = chrome.runtime.getURL('page-world.js');
-      script.onload = function () {
-        bridgeInjected = true;
-
-        // Notify the content script that the bridge is ready.
-        document.dispatchEvent(new CustomEvent('komootOverlay:bridgeReady', { bubbles: true }));
-      };
-
-      (document.head || document.documentElement).appendChild(script);
-    } catch (err) {
-      console.warn('[komoot-overlay] Failed to inject main-world bridge:', err.message);
-    }
-  }
 
   // ---------- DOM event communication with main-world bridge ---------------
 
@@ -279,9 +249,6 @@
     sendToMainWorld('removeOverlay', { layerId: layerId }).then(function () {
       delete activeOverlays[layerId];
       persistActiveOverlays();
-      if (Object.keys(activeOverlays).length === 0 && typeof navigateCleanup === 'function') {
-        navigateCleanup();
-      }
       sendResponse({ success: true, layerId: layerId });
       dispatchToPopup({ type: 'LAYER_REMOVED', payload: { layerId: layerId } });
     }).catch(function (err) {
@@ -411,7 +378,6 @@
 
     return {
       isReady: function () { return mapAdapter === this; },
-      hasSource: function () { return true; },
       setSource: function (id, geojson) { pendingSourceId = id; pendingGeojson = geojson; },
       ensureLayers: function (layers) {
         if (!pendingSourceId || !pendingGeojson) return;
@@ -430,11 +396,7 @@
         if (overlay) {
           sendToMainWorld('setVisibility', { layerId: overlay.sourceId.replace('komoot-overlay:source:', ''), layers: overlay.layers, visible: visible });
         }
-      },
-      removeLayer: function () {},
-      removeSource: function () {},
-      onStyleLoad: function () { return function () {}; },
-      onMapChange: function () { return function () {}; }
+      }
     };
   }
 
@@ -461,7 +423,6 @@
 
     // Points → circle layer.
     if (groups.Point.length > 0 || groups.MultiPoint.length > 0) {
-      var pointFeatures = groups.Point.concat(groups.MultiPoint);
       layers.push({
         id: 'komoot-overlay:layer:' + layerId + ':point',
         type: 'circle',
@@ -477,7 +438,6 @@
 
     // Lines → line layer.
     if (groups.LineString.length > 0 || groups.MultiLineString.length > 0) {
-      var lineFeatures = groups.LineString.concat(groups.MultiLineString);
       layers.push({
         id: 'komoot-overlay:layer:' + layerId + ':line',
         type: 'line',
@@ -493,8 +453,6 @@
 
     // Polygons → fill + line (outline) layers.
     if (groups.Polygon.length > 0 || groups.MultiPolygon.length > 0) {
-      var polyFeatures = groups.Polygon.concat(groups.MultiPolygon);
-
       layers.push({
         id: 'komoot-overlay:layer:' + layerId + ':fill',
         type: 'fill',
@@ -631,9 +589,8 @@
     setupPopupListener();
 
     // Handle SPA navigation (pushState, popstate, body mutations).
-    var navigateCleanup = null;
     if (window.__komootOverlayBridge && window.__komootOverlayBridge.observeNavigation) {
-      navigateCleanup = window.__komootOverlayBridge.observeNavigation(handleNavigation);
+      window.__komootOverlayBridge.observeNavigation(handleNavigation);
     }
 
     // Also watch for style.load events to reapply overlays.
@@ -665,26 +622,6 @@
   } else {
     setTimeout(init, 100); // Small delay to let Komoot initialize.
   }
-
-  // ---------- Diagnostics helpers -----------------------------------------
-
-  /** Inject the diagnostics.js module into the main world. */
-  function injectDiagnosticsModule() {
-    if (diagnosticsInjected) return;
-
-    try {
-      var script = document.createElement('script');
-      script.src = chrome.runtime.getURL('diagnostics.js');
-      script.onload = function () { diagnosticsInjected = true; };
-
-      (document.head || document.documentElement).appendChild(script);
-    } catch (err) {
-      console.warn('[komoot-overlay] Failed to inject diagnostics module:', err.message);
-    }
-  }
-
-  /** Run simplified diagnostics as a fallback when diagnostics.js is unavailable. */
-  // sendFallbackDiagnostics removed — diagnostics.js handles all canvas/map detection.
 
 })();
 

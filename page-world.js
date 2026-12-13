@@ -522,15 +522,6 @@
     document.dispatchEvent(event);
   }
 
-  /** Listen for events dispatched by the content script (isolated world). */
-  function listenForBridgeEvents(onMessage) {
-    document.addEventListener('komootOverlay:message', function (event) {
-      if (event.detail && typeof onMessage === 'function') {
-        onMessage(event.detail);
-      }
-    });
-  }
-
   // ---------- Map discovery with polling ----------------------------------
 
   /** The currently discovered map adapter, or null. */
