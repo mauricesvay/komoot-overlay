@@ -126,20 +126,6 @@ header h1 {
   padding: 10px 14px;
 }
 
-#diagnostics-result { margin-top: 6px; }
-
-#diagnostics-probe-option {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin-top: 8px;
-  color: var(--color-muted);
-  font-size: 10px;
-  line-height: 1.35;
-}
-
-#diagnostics-probe-option input { margin-top: 1px; }
-
 .attribution {
   margin-top: 6px; font-size: 10px; color: var(--color-muted); line-height: 1.4;
 }

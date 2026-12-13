@@ -22,6 +22,8 @@ All of these confirm that Komoot renders its maps with **Mapbox GL JS**, making 
 
 This is a technical hypothesis, not an API guarantee. The implementation must first validate the current Komoot build and adapt the map-discovery bridge to the map library actually exposed. The extension must not depend on undocumented global variables outside a main-world bridge.
 
+Map discovery may use a bounded React Fiber return-chain walk from a recognized map canvas ancestor to the named `@komoot/MapGl.ContextProvider`. It must validate that the provider's map exposes the required methods and that `map.getCanvas()` is the same canvas.
+
 ---
 
 ## 2. Technical Architecture
@@ -84,7 +86,6 @@ komoot-geojson-overlay/
 ├── service-worker.js      # Paris Data fetching, refresh, cache, message routing
 ├── content.js             # Isolated-world messaging and SPA/navigation bridge
 ├── page-world.js          # Main-world map discovery and Mapbox adapter
-├── diagnostics.js         # Opt-in, local-only compatibility checks and report
 ├── popup.html             # Popup UI — Paris controls + layer config
 ├── popup.js               # Popup logic — request Paris data, pass to content script
 ├── popup.css              # Popup styling
@@ -130,8 +131,6 @@ observeNavigation(() => adapter.refreshMapReference(reapplyAllOverlays));
 | Popup | Tab | `REMOVE_LAYER` | `{ layerId }` |
 | Tab Bridge | Popup/Service Worker | `LAYER_STATUS` | `{ layerId, status, featureCount?, error? }` |
 | Service Worker | Popup | `PARIS_DATA_STATUS` | `{ status, featureCount, fetchedAt, stale, error? }` |
-| Popup | Tab | `RUN_DIAGNOSTICS` | `{ requestId, runOverlayProbe: boolean }` |
-| Tab Bridge | Popup | `DIAGNOSTICS_RESULT` | `{ requestId, pageType, checks, completedAt }` |
 
 Every request must include a unique request ID. Every response must include success/error status and must never rely on fire-and-forget delivery.
 
@@ -158,8 +157,6 @@ The popup opens when the user clicks the extension icon:
 │    Fill Opacity: [60%]      │  ← number slider
 ├─────────────────────────────┤
 │  Status: 3 features loaded  │  ← info text
-│  [Run compatibility check]  │  ← opt-in diagnostic mode
-│  Result: map handle found   │  ← sanitized check summary
 └─────────────────────────────┘
 ```
 
@@ -205,27 +202,6 @@ Requirements:
 - Show “stale” and “last successful refresh” states if network refresh fails.
 - Preserve ODbL attribution and link to the source and its license.
 
-### 3.5 Opt-in Diagnostic Mode
-
-Diagnostic mode is a development/compatibility feature for confirming how Komoot's map behaves without requiring users to inspect DevTools. It is off by default and can be started from the popup on the active Komoot tab.
-
-The report should include separate pass/fail/inconclusive results for:
-- Supported page match (`/[<locale>/]plan/...` or `/[<locale>/]tour/<id>/edit`), reported as a page type only.
-- Map canvas presence, dimensions, and available rendering context.
-- Map-library identification evidence, distinguishing a confirmed exposed API from URL/script-name hints.
-- Read-only map discovery hints: map-related global names and types, sanitized script asset origin/filenames, and map-canvas DOM ancestry using tag/class names only.
-- Main-world adapter discovery may use Komoot's named `@komoot/MapGl.ContextProvider` through a bounded React Fiber return-chain walk starting from a recognized map canvas. It must validate that the provider's map exposes the required MapLibre methods and that `map.getCanvas()` is the same canvas.
-- Whether the main-world bridge responds and can obtain a usable active-map handle.
-- Whether a temporary, namespaced marker at map center appears in rendered map output and is cleaned up, if the user explicitly opts into the visible overlay probe.
-- For extension overlays already registered on the active map, whether their sources and layers exist, are visible, have nonzero numeric opacity, and return rendered features in the current viewport. This report must not include source/layer IDs, feature properties, or coordinates.
-- Whether an observed style reload or map replacement is detected and the overlay is reapplied.
-
-The mode may observe normal page activity while enabled, but must not navigate Komoot, alter route data, traverse arbitrary page objects, or patch page functions to guess at private map internals. The single permitted internal traversal is the bounded React Fiber `return` chain from a recognized map canvas ancestor to the exact `@komoot/MapGl.ContextProvider`. It inspects only the component display name, parent link, provider `memoizedProps.mapGl.map` data properties, and validates the map's public methods and canvas identity. A missing map handle must be reported as “not detected” or “inconclusive”; a canvas or bundle-name match alone does not confirm that map-layer injection is possible. The temporary marker probe must be visibly identifiable, cleaned up after the test, and skipped unless explicitly enabled. If the main-world diagnostics module does not respond, the fallback must not claim that rendering was tested.
-
-Diagnostic data is local to the tab and is not uploaded. The report must exclude full URLs, tour IDs, coordinates, route contents, page text, cookies, and authentication data. Script evidence must be sanitized to origin and filename without query strings or fragments. The user may inspect and explicitly export the sanitized report; diagnostic data must be cleared when the tab closes or diagnostics are stopped.
-
----
-
 ## 4. Permissions & Security (Manifest V3)
 
 ### 4.1 Required Permissions
@@ -256,7 +232,6 @@ Diagnostic data is local to the tab and is not uploaded. The report must exclude
 - Fetches must enforce a response size limit and validate the top-level GeoJSON shape
 - Coordinate values must be finite numbers and within longitude/latitude limits
 - No user tracking, no analytics
-- Diagnostic mode is opt-in and local-only; no diagnostic data or page content is transmitted
 - Validate and constrain messages crossing between the isolated content script and main-world bridge; never treat page-provided events as privileged extension commands
 - The extension does not modify Komoot's own layers or styling (only adds on top)
 
@@ -278,8 +253,6 @@ Diagnostic data is local to the tab and is not uploaded. The report must exclude
 | **Invalid or incomplete GeoJSON** | Report validation errors and preserve the previous valid layer |
 | **Extension reloaded** | Re-register content scripts and restore persisted layer definitions |
 | **Multiple Komoot tabs** | Keep layer state per tab and never apply one tab's overlay to another |
-| **Map compatibility remains uncertain** | Run opt-in diagnostics and report evidence and confidence without claiming support from canvas/script hints alone |
-| **Diagnostic overlay probe fails** | Remove any partially added test resources and report the failing adapter operation |
 
 ---
 
@@ -312,9 +285,6 @@ These are intentionally excluded from v1:
 
 - [ ] `manifest.json` — Manifest V3 with minimal content-script and network permissions
 - [ ] Validate the active Komoot map implementation and implement a main-world adapter
-- [ ] Add opt-in, local-only diagnostic mode with sanitized compatibility report
-- [ ] Test diagnostic checks on both route planner and existing-tour edit pages
-- [ ] Test diagnostic probe cleanup after success, failure, style reload, and tab close
 - [ ] Add source/layer lifecycle, cleanup, and style-load reapplication
 - [ ] Handle SPA navigation and map replacement with bounded retries
 - [ ] Implement tab-scoped popup-to-content-script messaging with acknowledgements

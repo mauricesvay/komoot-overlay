@@ -11,7 +11,6 @@ const packageFiles = [
   'service-worker.js',
   'content.js',
   'page-world.js',
-  'diagnostics.js',
   'popup.html',
   'popup.js',
   'popup.css'
@@ -19,7 +18,6 @@ const packageFiles = [
 
 const libFiles = [
   'validation.js',
-  'pageType.js',
 ];
 
 function assertSafeRelativePath(relativePath) {

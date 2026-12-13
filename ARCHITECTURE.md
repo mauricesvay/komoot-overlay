@@ -8,8 +8,7 @@ The extension does not modify Komoot routing or serve as a replacement map. It:
 
 - provides an on-demand Paris roadworks dataset;
 - converts mixed geometry into circle, line, and fill layers;
-- retains overlays across SPA navigation and map style reloads;
-- exposes optional, local diagnostics for compatibility problems.
+- retains overlays across SPA navigation and map style reloads.
 
 The runtime is split across browser extension worlds because page JavaScript cannot be accessed directly by an isolated content script:
 
@@ -40,13 +39,11 @@ flowchart LR
 |---|---|---|
 | Extension registration | `manifest.json` | Manifest V3 declarations, permissions, host permissions, content scripts, popup, and service worker |
 | Popup UI | `popup.html`, `popup.css` | Extension controls and status presentation |
-| Popup behavior | `popup.js` | Preferences, Paris controls, paint settings, diagnostics |
+| Popup behavior | `popup.js` | Preferences, Paris controls, paint settings |
 | Background logic | `service-worker.js` | Paris fetching/filtering/cache, refresh alarm, extension message routing |
 | Isolated bridge | `content.js` | Tab message routing, overlay state, validation, persistence, SPA reapplication |
 | Main-world bridge | `page-world.js` | Map discovery, Mapbox/MapLibre adapter, source/layer operations, tooltips, navigation hooks |
-| Diagnostics | `diagnostics.js` | Opt-in compatibility checks and optional overlay probe |
 | Shared validation | `lib/validation.js` | Full GeoJSON `FeatureCollection` and geometry validation |
-| Shared page detection | `lib/pageType.js` | Locale-tolerant route planner/tour editor URL detection |
 | Packaging | `scripts/build-chrome-store.mjs` | Creates unpacked Chrome package and ZIP, including PNG icon conversion |
 | Specifications | `docs/specification.md` | Feature and technical requirements |
 
@@ -62,7 +59,7 @@ The source tree is loaded directly for unpackaged development. The build command
 - Komoot and Paris host permissions;
 - `popup.html` as the toolbar action;
 - `content.js` and shared libraries as isolated-world content scripts;
-- `page-world.js` and `diagnostics.js` as `MAIN` world content scripts;
+- `page-world.js` as a `MAIN` world content script;
 - `service-worker.js` as the background service worker.
 
 The content scripts target planner and tour editor URLs, with optional locale prefixes.
@@ -74,8 +71,7 @@ The popup is the only direct user control surface. It:
 1. loads preferences from `chrome.storage.local`;
 2. activates or refreshes Paris roadworks;
 3. sends overlay paint and removal commands to the active tab;
-4. requests Paris data and status from the service worker;
-5. runs opt-in diagnostics against the active Komoot tab.
+4. requests Paris data and status from the service worker.
 
 Popup code communicates with the tab through `chrome.tabs.sendMessage`. It communicates with the service worker through `chrome.runtime.sendMessage`.
 
@@ -115,7 +111,6 @@ Supported tab message types include:
 | `LOAD_GEOJSON` | Validate and add/update an overlay |
 | `REMOVE_LAYER` | Remove an overlay and its in-tab state |
 | `GET_OVERLAY_STATUS` | Return active overlay summaries |
-| `RUN_DIAGNOSTICS` | Run the main-world diagnostics module |
 | `UPDATE_PAINT` | Rebuild and reapply an overlay's paint configuration |
 
 ### Active Overlay Model
@@ -200,7 +195,7 @@ sequenceDiagram
     D->>C: match requestId and resolve Promise
 ```
 
-Bridge request types include `getStatus`, `applyOverlay`, `removeOverlay`, and diagnostics. Tooltips are registered automatically when overlays are applied or restored.
+Bridge request types include `getStatus`, `applyOverlay`, and `removeOverlay`. Tooltips are registered automatically when overlays are applied or restored.
 
 ## 4.3 Paris Data Path
 
@@ -221,26 +216,6 @@ The service worker:
 7. caches the GeoJSON and metadata in `chrome.storage.local`;
 8. marks cached data stale after 24 hours;
 9. broadcasts refresh status to open popups and Komoot tabs.
-
-## 4.4 Diagnostics
-
-`diagnostics.js` is injected as `MAIN` world code and exposes:
-
-```javascript
-window.__komootOverlayDiagnostics.run(options)
-```
-
-When requested by the popup, it reports:
-
-- page type;
-- detected canvas and map library;
-- active map discovery hints;
-- map and bridge handle availability;
-- overlay state;
-- style reload support;
-- optional temporary overlay probe results.
-
-Diagnostics are opt-in and run locally. Results are returned to the popup through the normal content-script/DOM-event bridge.
 
 ## 5. End-to-End Flows
 
@@ -300,7 +275,7 @@ All values use `chrome.storage.local`.
 - Feature tooltip values are HTML-escaped before insertion.
 - The extension CSP allows only extension-owned scripts and disallows inline objects.
 
-The page-world and diagnostics worlds are the only runtime areas that execute in Komoot's JavaScript context. This separation prevents direct access by popup/service-worker code while allowing map API integration.
+The page-world bridge is the only extension code that executes in Komoot's JavaScript context. This separation prevents direct access by popup/service-worker code while allowing map API integration.
 
 ## 8. Build and Distribution
 

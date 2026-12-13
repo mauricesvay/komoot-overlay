@@ -1,8 +1,7 @@
 /**
  * popup.js — Popup UI logic for the Komoot GeoJSON Overlay extension.
  *
- * Handles Paris data fetching and display, layer settings, the Paris toggle,
- * and opt-in diagnostics.
+ * Handles Paris data fetching and display, layer settings, and the Paris toggle.
  */
 
 (function () {
@@ -23,9 +22,6 @@
   var fillWithValue = document.getElementById('fill-opacity-value');
 
   var featureCountEl = document.getElementById('feature-count');
-  var diagnosticsBtn = document.getElementById('diagnostics-btn');
-  var diagnosticsProbeCheckbox = document.getElementById('diagnostics-probe-checkbox');
-  var diagnosticsResultEl = document.getElementById('diagnostics-result');
 
   // ---------- State -------------------------------------------------------
 
@@ -85,9 +81,6 @@
     lineWidthRange.addEventListener('input', function () { updateSettingDisplay(lineWidthRange, lineWithValue, 'px'); userPreferences.lineWidth = parseFloat(lineWidthRange.value); saveUserPreferences(); sendPaintUpdate(); });
     fillColorPick.addEventListener('input', function () { userPreferences.fillColor = fillColorPick.value; saveUserPreferences(); sendPaintUpdate(); });
     fillOpacityRange.addEventListener('input', function () { updateSettingDisplay(fillOpacityRange, fillWithValue, '%'); userPreferences.fillOpacity = parseInt(fillOpacityRange.value); saveUserPreferences(); sendPaintUpdate(); });
-
-    // Diagnostics.
-    diagnosticsBtn.addEventListener('click', runDiagnostics);
 
   }
 
@@ -305,62 +298,6 @@
     });
   }
 
-  // ---------- Diagnostics -----------------------------------------------
-
-  /** Run the opt-in diagnostic compatibility check. */
-  function runDiagnostics() {
-    var runOverlayProbe = diagnosticsProbeCheckbox.checked;
-    diagnosticsBtn.disabled = true;
-    diagnosticsProbeCheckbox.disabled = true;
-    diagnosticsResultEl.style.display = 'block';
-    diagnosticsResultEl.textContent = 'Running compatibility check...';
-
-    var requestId = 'diag-' + Date.now().toString(36);
-
-    chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
-      if (!tabs || tabs.length === 0) {
-        diagnosticsResultEl.textContent = 'No active tab found.';
-        diagnosticsBtn.disabled = false;
-        diagnosticsProbeCheckbox.disabled = false;
-        diagnosticsProbeCheckbox.checked = false;
-        return;
-      }
-
-      chrome.tabs.sendMessage(tabs[0].id, { type: 'RUN_DIAGNOSTICS', payload: { requestId: requestId, runOverlayProbe: runOverlayProbe } }, function (response) {
-        if (!chrome.runtime.lastError && response && response.success) {
-          displayDiagnosticsReport(response);
-
-        } else {
-          diagnosticsResultEl.textContent = 'Could not reach the tab: ' + (chrome.runtime.lastError ? chrome.runtime.lastError.message : 'Unknown error');
-        }
-
-        diagnosticsBtn.disabled = false;
-        diagnosticsProbeCheckbox.disabled = false;
-        diagnosticsProbeCheckbox.checked = false;
-      });
-    });
-  }
-
-  /** Display a sanitized diagnostic report in the popup. */
-  function displayDiagnosticsReport(report) {
-    var parts = [];
-
-    // Page match.
-    parts.push('<strong>Page type:</strong> ' + escapeHtml(report.pageType));
-
-    // Check summary.
-    if (report.checks) {
-      for (var checkName in report.checks) {
-        if (report.checks.hasOwnProperty(checkName)) {
-          var check = report.checks[checkName];
-          parts.push('<strong>' + escapeHtml(checkName) + ':</strong> <span style="color:' + (check.result === 'pass' ? '#22c55e' : check.result === 'fail' ? '#ef4444' : '#f59e0b') + '">' + escapeHtml(check.result.toUpperCase()) + '</span> — ' + escapeHtml(check.detail));
-        }
-      }
-    }
-
-    diagnosticsResultEl.innerHTML = parts.join('<br>');
-  }
-
   // ---------- Status display ----------------------------------------------
 
   /** Update the status text in the footer. */
@@ -414,14 +351,6 @@
   }
 
   // ---------- Utility helpers -------------------------------------------
-
-  /** Escape HTML special characters for safe display. */
-  function escapeHtml(text) {
-    if (typeof text !== 'string') return '';
-
-    var map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
-    return text.replace(/[&<>"']/g, function (ch) { return map[ch]; });
-  }
 
   /** Format a timestamp for human-readable display. */
   function formatTimestamp(timestamp) {

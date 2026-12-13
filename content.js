@@ -135,10 +135,6 @@
           handleGetOverlayStatus(sendResponse);
           return true;
 
-        case 'RUN_DIAGNOSTICS':
-          handleRunDiagnostics(message.payload, sendResponse);
-          return true;
-
         case 'UPDATE_PAINT':
           handleUpdatePaint(message.payload, sendResponse);
           return true;
@@ -248,32 +244,6 @@
     sendResponse({ success: true, overlays: statuses });
   }
 
-
-  // ---------- Diagnostics handler -----------------------------------------
-
-  /** Process a RUN_DIAGNOSTICS message from the popup. */
-  function handleRunDiagnostics(payload, sendResponse) {
-    var requestId = payload.requestId || generateRequestId();
-    var runOverlayProbe = payload.runOverlayProbe === true;
-
-    var pageType = detectPageType();
-
-    sendToMainWorld('runDiagnostics', { runOverlayProbe: runOverlayProbe }).then(function (response) {
-      var report = response.payload || {};
-      sendResponse({
-        success: true,
-        requestId: requestId,
-        pageType: report.pageType || pageType,
-        checks: report.checks || {},
-        completedAt: report.completedAt || Date.now()
-      });
-    }).catch(function () {
-      // The main-world diagnostics did not respond; return inconclusive.
-      sendResponse({ success: true, requestId: '', pageType: pageType, checks: {}, completedAt: Date.now() });
-    });
-
-    return true;
-  }
 
   /** Process a UPDATE_PAINT message: re-apply layer definitions with new paint properties. */
   function handleUpdatePaint(payload, sendResponse) {

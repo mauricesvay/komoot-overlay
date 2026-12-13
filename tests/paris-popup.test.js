@@ -63,6 +63,8 @@ test('Paris controls load and remove the roadworks overlay', () => {
   assert.equal(messages.find(message => message.type === 'LOAD_GEOJSON').payload.layerId, 'paris-roadworks');
   assert.equal(elements['overlay-on-btn'], undefined);
   assert.equal(elements['overlay-off-btn'], undefined);
+  assert.equal(elements['diagnostics-btn'], undefined);
+  assert.equal(elements['diagnostics-probe-checkbox'], undefined);
 
   elements['paris-toggle'].checked = false;
   elements['paris-toggle'].dispatch('change');

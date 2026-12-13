@@ -8,7 +8,7 @@ Firefox support looks feasible without rewriting the overlay logic. The main wor
 
 - **Add Firefox signing metadata.** For AMO distribution, add `browser_specific_settings.gecko.id`; current Firefox submission requirements also call for `gecko.data_collection_permissions` (likely `required: ["none"]` if the extension continues not to collect or transmit user data). See [MDN's browser-specific settings documentation](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/browser_specific_settings).
 
-- **Resolve the two main-world script-loading paths.** The manifest already declares `page-world.js` and `diagnostics.js` with `world: "MAIN"`, while [content.js](../content.js) also injects them using extension-URL script tags. Prefer one approach. If retaining the script-tag injection, declare those files as `web_accessible_resources`, restricted to Komoot pages. Test the main-world and custom-event bridge in Firefox; if passing event-detail objects across worlds causes issues, use a clone-safe messaging format.
+- **Validate main-world script loading.** The manifest declares `page-world.js` with `world: "MAIN"`. Test the main-world and custom-event bridge in Firefox; if passing event-detail objects across worlds causes issues, use a clone-safe messaging format.
 
 - **Keep the existing `chrome.*` API calls initially.** [popup.js](../popup.js) and [service-worker.js](../service-worker.js) use callback-style `chrome.*` APIs, which Firefox supports. A migration to `browser.*` and a polyfill is optional, not a prerequisite.
 
