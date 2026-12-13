@@ -33,8 +33,10 @@ function createMap() {
     getCanvas() { return this.canvas; },
     getSource: id => sources[id],
     addSource(id) { sources[id] = { setData() {} }; },
+    removeSource(id) { delete sources[id]; },
     getLayer: id => layers[id],
     addLayer(layer) { layers[layer.id] = layer; },
+    removeLayer(id) { delete layers[id]; },
     setLayoutProperty() {},
     setPaintProperty() {},
     queryRenderedFeatures(point, options) {
@@ -45,12 +47,12 @@ function createMap() {
   return map;
 }
 
-function setup() {
+function setup(canvases = []) {
   const elements = {};
   const events = eventTarget();
   const document = Object.assign(events, {
     readyState: 'complete',
-    querySelectorAll: () => [],
+    querySelectorAll: () => canvases,
     getElementById: id => elements[id],
     createElement: () => ({ style: {}, offsetWidth: 100, offsetHeight: 40 }),
     head: { appendChild(element) { elements[element.id] = element; } },
@@ -64,28 +66,38 @@ function setup() {
     innerHeight: 800
   };
   let interval;
+  const timeouts = [];
+  const history = { pushState() {}, replaceState() {} };
   const context = {
-    document, window, history: { pushState() {}, replaceState() {} },
+    document, window, history,
     CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
-    setTimeout() {}, setInterval(callback) { interval = callback; }, clearInterval() {},
+    setTimeout(callback, delay) { timeouts.push({ callback, delay }); },
+    setInterval(callback) { interval = callback; }, clearInterval() {},
     console: { log() {}, warn() {} }
   };
   vm.runInNewContext(fs.readFileSync('page-world.js', 'utf8'), context);
-  function apply(id, config) {
+  function request(action, payload = {}) {
     let response;
     const handler = event => { response = event.detail; };
     document.addEventListener('komootOverlay:response', handler);
     document.dispatchEvent(new context.CustomEvent('komootOverlay:request', {
-      detail: {
-        requestId: id,
-        action: 'applyOverlay',
-        payload: { layerId: id, sourceId: id + '-source', geojson: {}, layers: [{ id: id + '-layer' }], config }
-      }
+      detail: { requestId: 'request', action, payload }
     }));
     document.removeEventListener('komootOverlay:response', handler);
+    return response;
+  }
+  function apply(id, config) {
+    const response = request('applyOverlay', {
+      layerId: id, sourceId: id + '-source', geojson: {}, layers: [{ id: id + '-layer' }], config
+    });
     assert.equal(response.success, true, response.error);
   }
-  return { map, window, elements, apply, discover: () => interval() };
+  function runTimeout(delay) {
+    const index = timeouts.findIndex(timer => timer.delay === delay);
+    assert.notEqual(index, -1, `No ${delay}ms timeout scheduled`);
+    timeouts.splice(index, 1)[0].callback();
+  }
+  return { map, window, history, elements, apply, request, runTimeout, discover: () => interval() };
 }
 
 test('tooltips work for applied overlays regardless of legacy settings', () => {
@@ -124,4 +136,71 @@ test('tooltips follow canvas and map replacements without accumulating listeners
   assert.equal(replacement.count('mousemove'), 1);
   replacement.canvas.dispatchEvent({ type: 'mousemove', clientX: 30, clientY: 50 });
   assert.deepEqual(replacement.lastQuery.layers, ['restored-layer']);
+});
+
+test('discovery retries and navigation reapplies overlays to a replacement map', () => {
+  const { map, window, history, apply, request, runTimeout } = setup();
+  window.maplibregl.activeInstances = [];
+  runTimeout(1000);
+  assert.equal(request('getStatus').payload.hasMap, false);
+  window.maplibregl.activeInstances = [map];
+  runTimeout(500);
+  assert.equal(request('getStatus').payload.ready, true);
+  apply('restored');
+
+  const replacement = createMap();
+  map.isStyleLoaded = () => false;
+  window.maplibregl.activeInstances = [replacement];
+  history.pushState({}, '', '/new-route');
+  runTimeout(250);
+  assert.equal(window.__komootOverlayBridge._getMap(), replacement);
+  assert.ok(replacement.getSource('restored-source'));
+  assert.ok(replacement.getLayer('restored-layer'));
+});
+
+test('style reload restores active overlays but not removed overlays', () => {
+  const { map, apply, request, runTimeout } = setup();
+  apply('kept');
+  apply('removed');
+  assert.equal(request('removeOverlay', { layerId: 'removed' }).success, true);
+  map.removeLayer('kept-layer');
+  map.removeSource('kept-source');
+  map.emit('style.load');
+  assert.ok(map.getSource('kept-source'));
+  assert.ok(map.getLayer('kept-layer'));
+  assert.equal(map.getSource('removed-source'), undefined);
+  runTimeout(100);
+  map.removeLayer('kept-layer');
+  map.removeSource('kept-source');
+  map.emit('style.load');
+  assert.ok(map.getLayer('kept-layer'));
+});
+
+test('map discovery prioritizes globals and falls back to canvas handles', () => {
+  const canvasMap = createMap();
+  const canvas = { __mapboxglMap: canvasMap };
+  const { map, window, discover } = setup([canvas]);
+  discover();
+  assert.equal(window.__komootOverlayBridge._getMap(), map);
+
+  delete window.maplibregl;
+  discover();
+  assert.equal(window.__komootOverlayBridge._getMap(), canvasMap);
+});
+
+test('map discovery validates React context maps against their canvas', () => {
+  const map = createMap();
+  const canvas = map.canvas;
+  function Provider() {}
+  Provider.displayName = '@komoot/MapGl.ContextProvider';
+  const otherMap = createMap();
+  canvas.__reactFiber$test = { type: Provider, memoizedProps: { mapGl: { map: otherMap } } };
+  const { window, discover } = setup([canvas]);
+  delete window.maplibregl;
+  discover();
+  assert.equal(window.__komootOverlayBridge._getMap(), null);
+
+  canvas.__reactFiber$test.memoizedProps.mapGl.map = map;
+  discover();
+  assert.equal(window.__komootOverlayBridge._getMap(), map);
 });

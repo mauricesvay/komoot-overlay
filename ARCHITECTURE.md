@@ -167,7 +167,7 @@ Map discovery uses several fallback sources:
 4. React context on canvas ancestors;
 5. direct canvas and library heuristics.
 
-Once found, the implementation creates an adapter with operations such as `isReady`, `hasSource`, `setSource`, `ensureLayers`, `removeLayer`, `removeSource`, `onStyleLoad`, and `onMapChange`.
+`PageWorldBridge` coordinates discovery, active overlay definitions, navigation, and the event protocol. `MapDetector` groups the map discovery strategies. Each discovered map is wrapped in a `MapOverlayAdapter`, which handles readiness, source and layer operations, and style reloads using the bridge's active definitions. `TooltipController` manages tooltip rendering and map/canvas listeners.
 
 ### DOM Event Protocol
 
