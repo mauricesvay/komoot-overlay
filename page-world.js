@@ -435,24 +435,6 @@
     };
   }
 
-  // ---------- Bridge communication ----------------------------------------
-
-  /** Dispatch a custom DOM event carrying data to the isolated world. */
-  function dispatchBridgeEvent(eventName, detail) {
-    var event;
-    try {
-      event = new CustomEvent('komootOverlay:' + eventName, {
-        bubbles: true,
-        detail: detail || {}
-      });
-    } catch (e) {
-      // Fallback for older browsers.
-      event = document.createEvent('CustomEvent');
-      event.initCustomEvent('komootOverlay:' + eventName, true, false, detail || {});
-    }
-    document.dispatchEvent(event);
-  }
-
   // ---------- Map discovery with polling ----------------------------------
 
   /** The currently discovered map adapter, or null. */
@@ -474,7 +456,7 @@
     function poll() {
       if (pollAttempts >= MAX_POLL_ATTEMPTS) {
         isSearching = false;
-        dispatchBridgeEvent('mapNotFound', {});
+        console.warn('[komoot-overlay] Could not find a Mapbox map instance on this page.');
         return;
       }
 
@@ -482,14 +464,6 @@
       if (mapInstance) {
         currentAdapter = createAdapter(mapInstance);
         isSearching = false;
-
-        dispatchBridgeEvent('mapFound', {
-          adapterId: 'main-bridge-' + Date.now(),
-          bounds: currentAdapter.getBounds() ? {
-            northEast: [currentAdapter.getBounds().getNorthEast().lat, currentAdapter.getBounds().getNorthEast().lng],
-            southWest: [currentAdapter.getBounds().getSouthWest().lat, currentAdapter.getBounds().getSouthWest().lng]
-          } : null
-        });
 
         return; // Stop polling once found.
       }
@@ -522,14 +496,6 @@
     var mapInstance = findMapInstance();
     if (mapInstance) {
       currentAdapter = createAdapter(mapInstance);
-      dispatchBridgeEvent('mapFound', {
-        adapterId: 'main-bridge-' + Date.now(),
-        bounds: currentAdapter.getBounds() ? {
-          northEast: [currentAdapter.getBounds().getNorthEast().lat, currentAdapter.getBounds().getNorthEast().lng],
-          southWest: [currentAdapter.getBounds().getSouthWest().lat, currentAdapter.getBounds().getSouthWest().lng]
-        } : null
-      });
-
       if (typeof callback === 'function') {
         callback(currentAdapter);
       }
@@ -770,7 +736,6 @@
       lastObservedMap = discovered;
       currentAdapter = createAdapter(discovered);
       reapplyActiveOverlays();
-      dispatchBridgeEvent('mapFound', { adapterId: 'main-bridge-' + Date.now() });
     }
   }, 1000);
 

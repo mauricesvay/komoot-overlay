@@ -75,27 +75,6 @@
     return 'req-' + Date.now().toString(36) + '-' + Math.random().toString(36).substr(2, 9);
   }
 
-  // ---------- Content-script event listeners for main-world bridge responses */
-
-  function setupMainWorldEventListener() {
-    document.addEventListener('komootOverlay:mapFound', function (event) {
-      console.log('[komoot-overlay] Map instance discovered.');
-      // Notify popup that overlay is available.
-      dispatchToPopup({ type: 'MAP_FOUND', payload: event.detail || {} });
-    });
-
-    document.addEventListener('komootOverlay:mapNotFound', function (event) {
-      console.warn('[komoot-overlay] Could not find a Mapbox map instance on this page.');
-
-      dispatchToPopup({ type: 'MAP_NOT_FOUND', payload: {} });
-    });
-
-    document.addEventListener('komootOverlay:bridgeReady', function (event) {
-      console.log('[komoot-overlay] Main-world bridge script loaded.');
-      dispatchToPopup({ type: 'BRIDGE_READY', payload: {} });
-    });
-  }
-
   // ---------- Popup messaging (chrome.tabs.sendMessage) --------------------
 
   /** Listen for messages from the popup UI. */
@@ -144,9 +123,6 @@
     var validationError = validateGeoJSON(geojson);
     if (validationError) {
       sendResponse({ success: false, error: validationError });
-
-      // Notify popup of the error.
-      dispatchToPopup({ type: 'LAYER_STATUS', payload: { layerId: layerId, status: 'error', error: validationError } });
       return;
     }
 
@@ -160,7 +136,6 @@
       getAdapterOrCreate(function (adapter) {
         if (!adapter) {
           sendResponse({ success: false, error: 'Map not ready. Please wait for the map to load.' });
-          dispatchToPopup({ type: 'LAYER_STATUS', payload: { layerId: layerId, status: 'error', error: 'Map not ready' } });
           return;
         }
         sendToMainWorld('applyOverlay', {
@@ -178,10 +153,8 @@
           persistActiveOverlays();
           var featureCount = geojson.features ? geojson.features.length : 0;
           sendResponse({ success: true, layerId: layerId, featureCount: featureCount });
-          dispatchToPopup({ type: 'LAYER_STATUS', payload: { layerId: layerId, status: 'loaded', featureCount: featureCount } });
         }).catch(function (err) {
           sendResponse({ success: false, error: err.message });
-          dispatchToPopup({ type: 'LAYER_STATUS', payload: { layerId: layerId, status: 'error', error: err.message } });
         });
       });
 
@@ -203,7 +176,6 @@
       delete activeOverlays[layerId];
       persistActiveOverlays();
       sendResponse({ success: true, layerId: layerId });
-      dispatchToPopup({ type: 'LAYER_REMOVED', payload: { layerId: layerId } });
     }).catch(function (err) {
       sendResponse({ success: false, error: err.message });
     });
@@ -281,7 +253,6 @@
     var attempts = 0;
     (function poll() {
       if (attempts >= 20) {
-        dispatchToPopup({ type: 'MAP_NOT_FOUND', payload: {} });
         callback(null);
         return;
       }
@@ -401,20 +372,6 @@
     return layers;
   }
 
-  // ---------- Popup communication -----------------------------------------
-
-  /** Send a message to the popup via chrome.runtime.sendMessage. */
-  function dispatchToPopup(message) {
-    try {
-      chrome.runtime.sendMessage(message, function (response) {
-        // Popup listeners are optional; read lastError when the popup is closed.
-        if (chrome.runtime.lastError) return;
-      });
-    } catch (err) {
-      // Popup may not be listening; silently ignore.
-    }
-  }
-
   function getPersistedTabKey(callback) {
     if (persistedTabId !== null) {
       callback('komootOverlay_tab_' + persistedTabId);
@@ -495,22 +452,15 @@
           // Re-add the source and re-ensure layers.
           adapter.setSource(overlayToReapply.sourceId, overlayToReapply.geojson);
           adapter.ensureLayers(overlayToReapply.layers);
-
-          dispatchToPopup({ type: 'OVERLAY_REAPPLIED', payload: { layerId: overlayToReapply.sourceId.replace('komoot-overlay:source:', '') } });
         });
       })(overlay);
     }
-
-    dispatchToPopup({ type: 'NAVIGATION_DETECTED', payload: {} });
   }
 
   // ---------- Initialization ----------------------------------------------
 
   function init() {
     restorePersistedOverlays();
-    // Set up event listeners for bridge responses.
-    setupMainWorldEventListener();
-
     // Listen for messages from the popup.
     setupPopupListener();
 

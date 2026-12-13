@@ -127,12 +127,13 @@ observeNavigation(() => adapter.refreshMapReference(reapplyAllOverlays));
 | From | To | Message Type | Payload |
 |------|----|-------------|---------|
 | Popup | Service Worker (`chrome.runtime.sendMessage`) | `GET_PARIS_DATA` | `{ forceRefresh?: boolean }` |
+| Popup | Service Worker | `GET_PARIS_STATUS` | none |
 | Popup | Tab (`chrome.tabs.sendMessage`) | `LOAD_GEOJSON` | `{ layerId, geojson, config }` |
 | Popup | Tab | `REMOVE_LAYER` | `{ layerId }` |
-| Tab Bridge | Popup/Service Worker | `LAYER_STATUS` | `{ layerId, status, featureCount?, error? }` |
-| Service Worker | Popup | `PARIS_DATA_STATUS` | `{ status, featureCount, fetchedAt, stale, error? }` |
+| Popup | Tab | `GET_OVERLAY_STATUS` | none |
+| Popup | Tab | `UPDATE_PAINT` | `{ layerId, config }` |
 
-Every request must include a unique request ID. Every response must include success/error status and must never rely on fire-and-forget delivery.
+DOM bridge requests include a unique request ID. User-initiated requests return success/error responses rather than relying on broadcasts.
 
 ---
 

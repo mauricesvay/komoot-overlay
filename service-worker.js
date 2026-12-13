@@ -2,7 +2,7 @@
  * service-worker.js — Background service worker for the Komoot GeoJSON Overlay.
  *
  * Handles Paris roadworks data fetching, caching (localStorage via storage API),
- * once-per-day refresh scheduling, and message routing between popup and tabs.
+ * once-per-day refresh scheduling, and popup message routing.
  */
 
 (function () {
@@ -195,14 +195,11 @@
     chrome.alarms.create('paris_refresh', { periodInMinutes: 1440 }); // Once per day.
   }
 
-  /** Refresh Paris data: fetch, cache, and notify all popup listeners. */
+  /** Refresh Paris data for scheduled updates. */
   function refreshParisData() {
     fetchParisData()
       .then(function (result) {
         cacheParisData(result.geojson, result.skippedFeatureCount);
-
-        // Notify all popup listeners about the successful refresh.
-        notifyPopupListeners({ type: 'PARIS_DATA_STATUS', payload: { status: 'refreshed', featureCount: result.geojson.features.length, skippedFeatureCount: result.skippedFeatureCount, fetchedAt: Date.now(), stale: false } });
 
         console.log('[komoot-overlay] Paris data refreshed: ' + result.geojson.features.length + ' features; skipped ' + result.skippedFeatureCount + ' without geometry');
       })
@@ -211,50 +208,14 @@
         getCachedParisData().then(function (cached) {
           var status = 'error';
           var errorMessage = err.message;
-          var featureCount = 0;
-          var skippedFeatureCount = 0;
-          var fetchedAt = null;
-
           if (cached.data && cached.metadata) {
             status = 'stale';
-            featureCount = cached.metadata.featureCount;
-            skippedFeatureCount = cached.metadata.skippedFeatureCount || 0;
-            fetchedAt = cached.metadata.fetchedAt;
             errorMessage = null; // Use cached data, don't report error.
-
-            notifyPopupListeners({ type: 'PARIS_DATA_STATUS', payload: { status: 'stale', featureCount: featureCount, skippedFeatureCount: skippedFeatureCount, fetchedAt: fetchedAt, stale: true } });
-          } else {
-            notifyPopupListeners({ type: 'PARIS_DATA_STATUS', payload: { status: 'error', error: errorMessage } });
           }
 
           console.warn('[komoot-overlay] Paris data refresh failed, status:', status, errorMessage || '(using cached)');
         });
       });
-  }
-
-  /** Notify all popup listeners about Paris data status. */
-  function notifyPopupListeners(message) {
-    // Notify all open popup windows via their runtime connections.
-    try {
-      chrome.storage.local.get([CACHE_KEY, METADATA_KEY], function (result) {
-        // Also broadcast to any tabs that have content scripts.
-        chrome.tabs.query({}, function (tabs) {
-          for (var i = 0; i < tabs.length; i++) {
-            var tab = tabs[i];
-            if (tab.url && /^https:\/\/www\.komoot\.com/.test(tab.url)) {
-              try {
-                chrome.tabs.sendMessage(tab.id, message, function () {
-                  // Some Komoot URLs do not have the content script.
-                  if (chrome.runtime.lastError) return;
-                });
-              } catch (_) {}
-            }
-          }
-        });
-      });
-    } catch (err) {
-      // Silently ignore errors during notification.
-    }
   }
 
   // ---------- Popup message routing ---------------------------------------
@@ -305,11 +266,6 @@
         .then(function (result) {
           cacheParisData(result.geojson, result.skippedFeatureCount);
 
-          // Notify popup of success.
-          chrome.runtime.sendMessage({ type: 'PARIS_DATA_STATUS', payload: { status: 'refreshed', featureCount: result.geojson.features.length, skippedFeatureCount: result.skippedFeatureCount, fetchedAt: Date.now(), stale: false } }, function () {
-            // The popup may close before the refresh finishes.
-            if (chrome.runtime.lastError) return;
-          });
           sendResponse({ success: true, geojson: result.geojson, featureCount: result.geojson.features.length, skippedFeatureCount: result.skippedFeatureCount, fetchedAt: Date.now() });
         })
         .catch(function (err) {

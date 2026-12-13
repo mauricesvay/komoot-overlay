@@ -30,7 +30,7 @@ flowchart LR
     Content -->|Custom DOM events| Main
     Main -->|Mapbox/MapLibre APIs| Map
     Main -->|Custom DOM response events| Content
-    Content -->|LAYER_STATUS / status events| Popup
+    Content -->|Command responses| Popup
 ```
 
 ## 2. Repository and Module Map
@@ -102,7 +102,7 @@ It owns:
 - per-tab overlay persistence;
 - SPA navigation reapplication;
 - map readiness polling;
-- forwarding status and errors to the popup.
+- returning command results and errors to the popup.
 
 Supported tab message types include:
 
@@ -214,7 +214,7 @@ The service worker:
 5. caps the result at 50,000 features;
 6. caches the GeoJSON and metadata in `chrome.storage.local`;
 7. marks cached data stale after 24 hours;
-8. broadcasts refresh status to open popups and Komoot tabs.
+8. makes refresh results available through request responses and the cache.
 
 Caches created with the former date filter are ignored, because they may omit active roadworks.
 

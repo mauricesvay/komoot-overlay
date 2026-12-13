@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-function setupPopup(initialOverlays = [], preferences = {}) {
+function setupPopup(initialOverlays = [], preferences = {}, refreshResponse) {
   const html = fs.readFileSync('popup.html', 'utf8');
   const elements = {};
   for (const match of html.matchAll(/\bid="([^"]+)"/g)) {
@@ -25,10 +25,12 @@ function setupPopup(initialOverlays = [], preferences = {}) {
         if (message.type === 'GET_PARIS_STATUS') {
           callback({ success: true, metadata: { featureCount: 1 } });
         } else if (message.type === 'GET_PARIS_DATA') {
-          callback({ success: true, geojson, featureCount: 0 });
+          callback(message.payload?.forceRefresh && refreshResponse !== undefined
+            ? refreshResponse
+            : { success: true, geojson, featureCount: 0 });
         }
       },
-      onMessage: { addListener() {}, removeListener() {} }
+      onMessage: { addListener() { throw new Error('Unexpected status subscription'); }, removeListener() {} }
     },
     storage: { local: {
       get: (keys, callback) => callback({ komootOverlay_prefs: preferences }),
@@ -94,6 +96,20 @@ test('refresh ignores a legacy date filter preference', () => {
   assert.equal('dateFilter' in request.payload, false);
   elements['line-color-pick'].dispatch('input');
   assert.equal('parisDateFilter' in getSavedPreferences(), false);
+});
+
+test('refresh displays its response without subscribing to status broadcasts', () => {
+  for (const [response, expectedInfo, expectedFooter] of [
+    [{ success: true, featureCount: 12, fetchedAt: 0 }, '12 active records', 'Paris data refreshed: 12 features'],
+    [{ success: true, featureCount: 5, fetchedAt: 0, stale: true }, 'Cached data: 5 records (stale', 'Using cached data (5 features'],
+    [{ success: false, error: 'Network unavailable' }, 'Refresh failed: Paris data unavailable', 'Refresh failed: Network unavailable'],
+    [null, 'Refresh failed: Paris data unavailable', 'Refresh failed: Unknown error']
+  ]) {
+    const { elements } = setupPopup([], {}, response);
+    elements['paris-refresh-btn'].dispatch('click');
+    assert.ok(elements['paris-info'].textContent.startsWith(expectedInfo));
+    assert.ok(elements['feature-count'].textContent.startsWith(expectedFooter));
+  }
 });
 
 test('paint settings do not select legacy overlays when Paris is absent', () => {

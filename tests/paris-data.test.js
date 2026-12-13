@@ -16,7 +16,9 @@ const activeFuture = {
 
 function setupWorker({ metadata, features = [activePast, activeFuture], fail = false } = {}) {
   let onMessage;
+  let onAlarm;
   let fetchCount = 0;
+  const broadcasts = [];
   const storage = {};
   if (metadata) {
     storage.paris_data_cache = JSON.stringify({ type: 'FeatureCollection', features: [activePast] });
@@ -27,15 +29,19 @@ function setupWorker({ metadata, features = [activePast, activeFuture], fail = f
       id: 'extension',
       onInstalled: { addListener() {} },
       onMessage: { addListener: fn => { onMessage = fn; } },
-      sendMessage(message, callback) { callback(); }
+      sendMessage(message, callback) { broadcasts.push(message); callback(); }
     },
     storage: { local: {
       get(keys, callback) { callback(storage); },
       set(values) { Object.assign(storage, values); },
       remove() {}
     } },
-    alarms: { onAlarm: { addListener() {} }, create() {} },
-    tabs: { onRemoved: { addListener() {} }, query(query, callback) { callback([]); } }
+    alarms: { onAlarm: { addListener: fn => { onAlarm = fn; } }, create() {} },
+    tabs: {
+      onRemoved: { addListener() {} },
+      query(query, callback) { callback([{ id: 1, url: 'https://www.komoot.com/plan' }]); },
+      sendMessage(tabId, message, callback) { broadcasts.push(message); callback(); }
+    }
   };
   vm.runInNewContext(fs.readFileSync('service-worker.js', 'utf8'), {
     chrome, URL, AbortSignal,
@@ -52,6 +58,8 @@ function setupWorker({ metadata, features = [activePast, activeFuture], fail = f
   });
   return {
     request: (type, payload) => new Promise(resolve => onMessage({ type, payload }, { id: 'extension' }, resolve)),
+    alarm: () => onAlarm({ name: 'paris_refresh' }),
+    broadcasts,
     storage,
     getFetchCount: () => fetchCount
   };
@@ -94,4 +102,18 @@ test('unfiltered legacy caches remain available for offline fallback', async () 
   assert.equal(response.success, true);
   assert.equal(response.stale, true);
   assert.equal(response.geojson.features.length, 1);
+});
+
+test('requested and scheduled refreshes update the cache without broadcasts', async () => {
+  const worker = setupWorker();
+  const response = await worker.request('GET_PARIS_DATA', { forceRefresh: true });
+  assert.equal(response.success, true);
+  assert.equal(response.featureCount, 2);
+  assert.equal(JSON.parse(worker.storage.paris_data_metadata).featureCount, 2);
+
+  worker.alarm();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(worker.getFetchCount(), 2);
+  assert.equal(JSON.parse(worker.storage.paris_data_cache).features.length, 2);
+  assert.deepEqual(worker.broadcasts, []);
 });

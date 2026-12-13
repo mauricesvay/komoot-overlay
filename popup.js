@@ -112,7 +112,7 @@
     chrome.runtime.sendMessage({ type: 'GET_PARIS_DATA', payload: { forceRefresh: true } }, function (response) {
       if (!chrome.runtime.lastError) {
         if (response && response.success) {
-          parisStatus = { status: 'loaded', featureCount: response.featureCount, fetchedAt: response.fetchedAt };
+          parisStatus = { status: response.stale ? 'stale' : 'loaded', featureCount: response.featureCount, fetchedAt: response.fetchedAt };
 
           if (response.stale) {
             updateStatus('Using cached data (' + response.featureCount + ' features, last refreshed: ' + formatTimestamp(response.fetchedAt) + ')' +
@@ -124,25 +124,15 @@
 
           updateParisUI();
         } else {
-          parisStatus = { status: 'error', error: response.error };
-          updateStatus('Refresh failed: ' + (response.error || 'Unknown error'));
+          var error = response && response.error ? response.error : 'Unknown error';
+          parisStatus = { status: 'error', error: error };
+          updateParisUI();
+          updateStatus('Refresh failed: ' + error);
         }
       } else {
         updateStatus('Could not reach the service worker: ' + chrome.runtime.lastError.message);
       }
     });
-
-    // Listen for async Paris status updates from the service worker.
-    var statusHandler = function (message) {
-      if (message && message.type === 'PARIS_DATA_STATUS') {
-        parisStatus = { status: message.payload.status, featureCount: message.payload.featureCount || 0, fetchedAt: message.payload.fetchedAt };
-        updateParisUI();
-
-        chrome.runtime.onMessage.removeListener(statusHandler);
-      }
-    };
-
-    chrome.runtime.onMessage.addListener(statusHandler);
   }
 
   /** Activate or deactivate the Paris roadworks overlay on the map. */
