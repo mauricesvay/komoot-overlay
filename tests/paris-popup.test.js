@@ -40,9 +40,7 @@ function setupPopup(initialOverlays = [], preferences = {}, refreshResponse) {
       query: (query, callback) => callback([{ id: 1 }]),
       sendMessage(tabId, message, callback) {
         messages.push(message);
-        if (message.type === 'GET_OVERLAY_STATUS') {
-          callback({ success: true, overlays });
-        } else if (message.type === 'LOAD_GEOJSON') {
+        if (message.type === 'LOAD_GEOJSON') {
           overlays.push({ layerId: message.payload.layerId, visible: true });
           callback({ success: true });
         } else if (message.type === 'REMOVE_LAYER') {
@@ -72,30 +70,23 @@ test('Paris controls load and remove the roadworks overlay', () => {
   assert.equal(elements['overlay-off-btn'], undefined);
   assert.equal(elements['diagnostics-btn'], undefined);
   assert.equal(elements['diagnostics-probe-checkbox'], undefined);
+  assert.equal(messages.find(message => message.type === 'LOAD_GEOJSON').payload.config, undefined);
 
   elements['paris-toggle'].checked = false;
   elements['paris-toggle'].dispatch('change');
   assert.equal(messages.find(message => message.type === 'REMOVE_LAYER').payload.layerId, 'paris-roadworks');
 });
 
-test('paint settings target Paris rather than a legacy imported overlay', () => {
-  const { elements, messages } = setupPopup([
-    { layerId: 'paris-roadworks', visible: true },
-    { layerId: 'user-old', visible: true }
-  ]);
-  elements['line-color-pick'].value = '#123456';
-  elements['line-color-pick'].dispatch('input');
-  assert.equal(messages.find(message => message.type === 'UPDATE_PAINT').payload.layerId, 'paris-roadworks');
-});
-
-test('refresh ignores a legacy date filter preference', () => {
+test('style customization controls and preference persistence are removed', () => {
   const { elements, messages, getSavedPreferences } = setupPopup([], { parisDateFilter: true });
-  elements['paris-refresh-btn'].dispatch('click');
-  const request = messages.find(message => message.type === 'GET_PARIS_DATA');
-  assert.equal(request.payload.forceRefresh, true);
-  assert.equal('dateFilter' in request.payload, false);
-  elements['line-color-pick'].dispatch('input');
-  assert.equal('parisDateFilter' in getSavedPreferences(), false);
+  assert.equal(elements['layer-settings'], undefined);
+  assert.equal(elements['line-color-pick'], undefined);
+  assert.equal(elements['line-width-range'], undefined);
+  elements['paris-toggle'].checked = true;
+  elements['paris-toggle'].dispatch('change');
+  assert.deepEqual(Object.keys(getSavedPreferences()), ['parisEnabled']);
+  assert.equal(getSavedPreferences().parisEnabled, true);
+  assert.equal(messages.some(message => message.type === 'UPDATE_PAINT'), false);
 });
 
 test('refresh displays its response without subscribing to status broadcasts', () => {
@@ -110,12 +101,6 @@ test('refresh displays its response without subscribing to status broadcasts', (
     assert.ok(elements['paris-info'].textContent.startsWith(expectedInfo));
     assert.ok(elements['feature-count'].textContent.startsWith(expectedFooter));
   }
-});
-
-test('paint settings do not select legacy overlays when Paris is absent', () => {
-  const { elements, messages } = setupPopup([{ layerId: 'user-old', visible: true }]);
-  elements['line-color-pick'].dispatch('input');
-  assert.equal(messages.some(message => message.type === 'UPDATE_PAINT'), false);
 });
 
 test('restoring Paris makes layers hidden by the old visibility control visible', async () => {

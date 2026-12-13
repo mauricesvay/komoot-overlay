@@ -39,7 +39,7 @@ flowchart LR
 |---|---|---|
 | Extension registration | `manifest.json` | Manifest V3 declarations, permissions, host permissions, content scripts, popup, and service worker |
 | Popup UI | `popup.html`, `popup.css` | Extension controls and status presentation |
-| Popup behavior | `popup.js` | Preferences, Paris controls, paint settings |
+| Popup behavior | `popup.js` | Paris toggle, data refresh, and status |
 | Background logic | `service-worker.js` | Paris fetching/filtering/cache, refresh alarm, extension message routing |
 | Isolated bridge | `content.js` | Tab message routing, overlay state, validation, persistence, SPA reapplication |
 | Main-world bridge | `page-world.js` | Map discovery, Mapbox/MapLibre adapter, source/layer operations, tooltips, navigation hooks |
@@ -66,12 +66,7 @@ The content scripts target planner and tour editor URLs, with optional locale pr
 
 ### 3.2 Popup
 
-The popup is the only direct user control surface. It:
-
-1. loads preferences from `chrome.storage.local`;
-2. activates or refreshes Paris roadworks;
-3. sends overlay paint and removal commands to the active tab;
-4. requests Paris data and status from the service worker.
+The popup is the only direct user control surface. It loads the saved Paris toggle preference, activates or removes Paris roadworks, and requests Paris data and status from the service worker.
 
 Popup code communicates with the tab through `chrome.tabs.sendMessage`. It communicates with the service worker through `chrome.runtime.sendMessage`.
 
@@ -110,8 +105,6 @@ Supported tab message types include:
 |---|---|
 | `LOAD_GEOJSON` | Validate and add/update an overlay |
 | `REMOVE_LAYER` | Remove an overlay and its in-tab state |
-| `GET_OVERLAY_STATUS` | Return active overlay summaries |
-| `UPDATE_PAINT` | Rebuild and reapply an overlay's paint configuration |
 
 ### Active Overlay Model
 
@@ -121,7 +114,6 @@ An active overlay has this logical shape:
 activeOverlays[layerId]
 ├── sourceId
 ├── geojson
-├── config
 └── layers[]
     ├── id
     ├── type
@@ -258,7 +250,7 @@ The main-world bridge observes `pushState`, `replaceState`, `popstate`, canvas m
 
 | Key | Owner | Contents |
 |---|---|---|
-| `komootOverlay_prefs` | Popup | Colors, widths, opacity, Paris toggle |
+| `komootOverlay_prefs` | Popup | Paris toggle |
 | `komootOverlay_tab_<tabId>` | Content script | Serialized active overlay definitions |
 | `paris_data_cache` | Service worker | Latest successful Paris GeoJSON JSON string |
 | `paris_data_metadata` | Service worker | Fetch time, count, skipped count, stale/error state |

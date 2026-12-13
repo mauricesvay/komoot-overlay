@@ -128,10 +128,8 @@ observeNavigation(() => adapter.refreshMapReference(reapplyAllOverlays));
 |------|----|-------------|---------|
 | Popup | Service Worker (`chrome.runtime.sendMessage`) | `GET_PARIS_DATA` | `{ forceRefresh?: boolean }` |
 | Popup | Service Worker | `GET_PARIS_STATUS` | none |
-| Popup | Tab (`chrome.tabs.sendMessage`) | `LOAD_GEOJSON` | `{ layerId, geojson, config }` |
+| Popup | Tab (`chrome.tabs.sendMessage`) | `LOAD_GEOJSON` | `{ layerId, geojson }` |
 | Popup | Tab | `REMOVE_LAYER` | `{ layerId }` |
-| Popup | Tab | `GET_OVERLAY_STATUS` | none |
-| Popup | Tab | `UPDATE_PAINT` | `{ layerId, config }` |
 
 DOM bridge requests include a unique request ID. User-initiated requests return success/error responses rather than relying on broadcasts.
 
@@ -151,12 +149,6 @@ The popup opens when the user clicks the extension icon:
 │    [Refresh]                │
 │    Source: data.paris.fr    │
 ├─────────────────────────────┤
-│  Layer Settings             │  ← collapsible section
-│    Line Color:   [pink]     │  ← color picker
-│    Line Width:   [3 px]     │  ← number slider
-│    Fill Color:   [pink]    │  ← color picker
-│    Fill Opacity: [60%]      │  ← number slider
-├─────────────────────────────┤
 │  Status: 3 features loaded  │  ← info text
 └─────────────────────────────┘
 ```
@@ -167,9 +159,8 @@ The popup opens when the user clicks the extension icon:
 2. **Open** the route planner or tour editor, with or without a locale prefix (for example, `/fr-fr/plan/...`)
 3. **Click** the extension icon in the toolbar
 4. **Enable Paris roadworks**
-5. **Configure** colors and opacity
-6. **Pan/zoom** — the overlay follows automatically (handled by Mapbox GL JS)
-7. **Disable Paris roadworks** to remove the overlay
+5. **Pan/zoom** — the overlay follows automatically (handled by Mapbox GL JS)
+6. **Disable Paris roadworks** to remove the overlay
 
 ### 3.3 Supported Geometry Types
 
@@ -218,7 +209,7 @@ Requirements:
 ```
 
 - **`activeTab`** — grant access to the selected Komoot tab
-- **`storage`** — persist user preferences (colors and Paris settings) in `chrome.storage.local`
+- **`storage`** — persist the Paris toggle and extension data in `chrome.storage.local`
 - **`alarms`** — schedule the once-per-day Paris Data refresh
 
 ### 4.2 Host Permissions

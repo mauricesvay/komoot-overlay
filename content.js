@@ -96,14 +96,6 @@
           handleRemoveLayer(message.payload, sendResponse);
           return true;
 
-        case 'GET_OVERLAY_STATUS':
-          handleGetOverlayStatus(sendResponse);
-          return true;
-
-        case 'UPDATE_PAINT':
-          handleUpdatePaint(message.payload, sendResponse);
-          return true;
-
         default:
           sendResponse({ success: false, error: 'Unknown message type: ' + message.type });
           return false;
@@ -117,8 +109,6 @@
   function handleLoadGeoJSON(payload, sendResponse) {
     var layerId = payload.layerId || generateRequestId();
     var geojson = payload.geojson;
-    var config = payload.config || {};
-
     // Validate GeoJSON.
     var validationError = validateGeoJSON(geojson);
     if (validationError) {
@@ -130,7 +120,7 @@
     var sourceId = 'komoot-overlay:source:' + layerId;
 
     // Split mixed-geometry GeoJSON into separate layers.
-    var layerDefinitions = splitGeometryTypes(layerId, geojson, config);
+    var layerDefinitions = splitGeometryTypes(layerId, geojson);
 
     try {
       getAdapterOrCreate(function (adapter) {
@@ -147,8 +137,7 @@
           activeOverlays[layerId] = {
             sourceId: sourceId,
             layers: layerDefinitions,
-            geojson: geojson,
-            config: config
+            geojson: geojson
           };
           persistActiveOverlays();
           var featureCount = geojson.features ? geojson.features.length : 0;
@@ -180,65 +169,6 @@
       sendResponse({ success: false, error: err.message });
     });
   }
-
-  /** Process a GET_OVERLAY_STATUS message. */
-  function handleGetOverlayStatus(sendResponse) {
-    var statuses = [];
-
-    for (var layerId in activeOverlays) {
-      if (activeOverlays.hasOwnProperty(layerId)) {
-        var overlay = activeOverlays[layerId];
-        statuses.push({
-          layerId: layerId,
-          featureCount: overlay.geojson.features ? overlay.geojson.features.length : 0,
-          sourceId: overlay.sourceId,
-          layerCount: overlay.layers.length,
-          visible: overlay.layers.every(function (layer) { return layer.visible !== false; }),
-          config: overlay.config
-        });
-      }
-    }
-
-    sendResponse({ success: true, overlays: statuses });
-  }
-
-
-  /** Process a UPDATE_PAINT message: re-apply layer definitions with new paint properties. */
-  function handleUpdatePaint(payload, sendResponse) {
-    var layerId = payload.layerId;
-
-    if (!activeOverlays[layerId]) {
-      sendResponse({ success: false, error: 'Layer not found' });
-      return;
-    }
-
-    var overlay = activeOverlays[layerId];
-    // Build fresh layer definitions with updated paint.
-    var newLayers = splitGeometryTypes(layerId, overlay.geojson, payload.config || {});
-
-    getAdapterOrCreate(function (adapter) {
-      if (!adapter) {
-        sendResponse({ success: false, error: 'Map not ready' });
-        return;
-      }
-      sendToMainWorld('applyOverlay', {
-        layerId: layerId,
-        sourceId: overlay.sourceId,
-        geojson: overlay.geojson,
-        layers: newLayers
-      }).then(function () {
-        // Store updated layer definitions.
-        overlay.layers = newLayers;
-        persistActiveOverlays();
-        sendResponse({ success: true, layerId: layerId });
-      }).catch(function (err) {
-        sendResponse({ success: false, error: err.message });
-      });
-    });
-
-    return true;
-  }
-
 
   // ---------- Utility helpers ---------------------------------------------
 
@@ -295,7 +225,7 @@
   // ---------- Geometry splitting ------------------------------------------
 
   /** Split a mixed-geometry FeatureCollection into separate Mapbox layers. */
-  function splitGeometryTypes(layerId, geojson, config) {
+  function splitGeometryTypes(layerId, geojson) {
     var layers = [];
 
     // Group features by geometry type.
@@ -310,9 +240,6 @@
       }
     }
 
-    // Build layer definitions for each geometry group.
-    var paintDefaults = config.paint || {};
-
     // Points → circle layer.
     if (groups.Point.length > 0 || groups.MultiPoint.length > 0) {
       layers.push({
@@ -320,11 +247,10 @@
         type: 'circle',
         source: 'komoot-overlay:source:' + layerId,
         paint: {
-          'circle-radius': paintDefaults.circleRadius || 6,
-          'circle-color': paintDefaults.pointColor || '#ff1493',
-          'circle-opacity': paintDefaults.pointOpacity !== undefined ? paintDefaults.pointOpacity : 0.9
-        },
-        visible: config.visible !== false
+          'circle-radius': 4,
+          'circle-color': '#f59e0b',
+          'circle-opacity': 0.9
+        }
       });
     }
 
@@ -335,11 +261,10 @@
         type: 'line',
         source: 'komoot-overlay:source:' + layerId,
         paint: {
-          'line-color': paintDefaults.lineColor || '#ff1493',
-          'line-width': paintDefaults.lineWidth || 2.5,
-          'line-opacity': paintDefaults.lineOpacity !== undefined ? paintDefaults.lineOpacity : 1.0
-        },
-        visible: config.visible !== false
+          'line-color': '#ff1493',
+          'line-width': 2.5,
+          'line-opacity': 1.0
+        }
       });
     }
 
@@ -350,10 +275,9 @@
         type: 'fill',
         source: 'komoot-overlay:source:' + layerId,
         paint: {
-          'fill-color': paintDefaults.fillColor || '#ff1493',
-          'fill-opacity': paintDefaults.fillOpacity !== undefined ? paintDefaults.fillOpacity : 0.3
-        },
-        visible: config.visible !== false
+          'fill-color': '#ef4444',
+          'fill-opacity': 0.3
+        }
       });
 
       layers.push({
@@ -361,11 +285,10 @@
         type: 'line',
         source: 'komoot-overlay:source:' + layerId,
         paint: {
-          'line-color': paintDefaults.lineColor || '#ff1493',
-          'line-width': paintDefaults.lineWidth || 1.5,
-          'line-opacity': paintDefaults.lineOpacity !== undefined ? paintDefaults.lineOpacity : 0.7
-        },
-        visible: config.visible !== false
+          'line-color': '#ff1493',
+          'line-width': 1.5,
+          'line-opacity': 0.7
+        }
       });
     }
 
@@ -397,8 +320,7 @@
           definitions[layerId] = {
             sourceId: overlay.sourceId,
             layers: overlay.layers,
-            geojson: overlay.geojson,
-            config: overlay.config
+            geojson: overlay.geojson
           };
         }
       }

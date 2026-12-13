@@ -1,7 +1,7 @@
 /**
  * popup.js — Popup UI logic for the Komoot GeoJSON Overlay extension.
  *
- * Handles Paris data fetching and display, layer settings, and the Paris toggle.
+ * Handles Paris data fetching and display, and the Paris toggle.
  */
 
 (function () {
@@ -13,39 +13,24 @@
   var parisInfo = document.getElementById('paris-info');
   var parisRefreshBtn = document.getElementById('paris-refresh-btn');
 
-  var lineColorPick = document.getElementById('line-color-pick');
-  var lineWidthRange = document.getElementById('line-width-range');
-  var lineWithValue = document.getElementById('line-width-value');
-  var fillColorPick = document.getElementById('fill-color-pick');
-  var fillOpacityRange = document.getElementById('fill-opacity-range');
-  var fillWithValue = document.getElementById('fill-opacity-value');
-
   var featureCountEl = document.getElementById('feature-count');
 
   // ---------- State -------------------------------------------------------
 
-  var currentLayerId = null;
   var parisStatus = { status: 'idle', featureCount: 0, fetchedAt: null };
-  var userPreferences = {
-    lineColor: '#ff1493',
-    lineWidth: 2.5,
-    fillColor: '#ff1493',
-    fillOpacity: 30,
-    parisEnabled: false
-  };
+  var userPreferences = { parisEnabled: false };
 
   // ---------- Initialization ----------------------------------------------
 
   function init() {
     loadUserPreferences();
-    applyLayerSettingsToUI();
+    applyPreferencesToUI();
 
     // Wire up event listeners.
     wireEventListeners();
 
     // Load Paris data status from service worker.
     loadParisStatus();
-    loadCurrentOverlay();
   }
 
   /** Wire up all event listeners on DOM elements. */
@@ -64,24 +49,6 @@
 
     // Paris actions.
     parisRefreshBtn.addEventListener('click', refreshParisData);
-    // Layer settings.
-    lineColorPick.addEventListener('input', function () { userPreferences.lineColor = lineColorPick.value; saveUserPreferences(); sendPaintUpdate(); });
-    lineWidthRange.addEventListener('input', function () { updateSettingDisplay(lineWidthRange, lineWithValue, 'px'); userPreferences.lineWidth = parseFloat(lineWidthRange.value); saveUserPreferences(); sendPaintUpdate(); });
-    fillColorPick.addEventListener('input', function () { userPreferences.fillColor = fillColorPick.value; saveUserPreferences(); sendPaintUpdate(); });
-    fillOpacityRange.addEventListener('input', function () { updateSettingDisplay(fillOpacityRange, fillWithValue, '%'); userPreferences.fillOpacity = parseInt(fillOpacityRange.value); saveUserPreferences(); sendPaintUpdate(); });
-
-  }
-
-  /** Build a layer config object from current UI settings. */
-  function buildConfigFromSettings() {
-    return {
-      paint: {
-        lineColor: userPreferences.lineColor,
-        lineWidth: parseFloat(userPreferences.lineWidth),
-        fillColor: userPreferences.fillColor,
-        fillOpacity: parseInt(userPreferences.fillOpacity) / 100.0
-      }
-    };
   }
 
   // ---------- Paris data --------------------------------------------------
@@ -156,25 +123,11 @@
         }
         if (response && response.success && response.geojson) {
           var layerId = 'paris-roadworks';
-          var config = buildConfigFromSettings();
 
-          // Apply Paris-specific color coding based on impact_circulation.
-          config.paint = {
-            lineColor: userPreferences.lineColor,
-            lineWidth: parseFloat(userPreferences.lineWidth),
-            fillColor: '#ef4444', // Red tint for roadworks.
-            fillOpacity: parseInt(userPreferences.fillOpacity) / 100.0,
-            pointColor: '#f59e0b',
-            circleRadius: 4
-          };
-
-          config.visible = true;
-
-          chrome.tabs.sendMessage(tabs[0].id, { type: 'LOAD_GEOJSON', payload: { layerId: layerId, geojson: response.geojson, config: config } }, function (loadResponse) {
+          chrome.tabs.sendMessage(tabs[0].id, { type: 'LOAD_GEOJSON', payload: { layerId: layerId, geojson: response.geojson } }, function (loadResponse) {
             if (chrome.runtime.lastError) {
               updateStatus('Could not reach the Komoot page script: ' + chrome.runtime.lastError.message);
             } else if (loadResponse && loadResponse.success) {
-              currentLayerId = layerId;
               var featureCount = typeof response.featureCount === 'number'
                 ? response.featureCount
                 : response.geojson.features.length;
@@ -209,7 +162,6 @@
         if (chrome.runtime.lastError) {
           updateStatus('Could not reach the Komoot page script: ' + chrome.runtime.lastError.message);
         } else if (response && response.success) {
-          if (currentLayerId === 'paris-roadworks') currentLayerId = null;
           updateStatus('Paris roadworks removed');
         } else {
           updateStatus('Could not remove Paris roadworks: ' + (response && response.error ? response.error : 'No response from the page script'));
@@ -218,61 +170,9 @@
     });
   }
 
-  // ---------- Layer settings ----------------------------------------------
-
   /** Apply user preferences to the UI controls. */
-  function applyLayerSettingsToUI() {
-    lineColorPick.value = userPreferences.lineColor;
-    lineWidthRange.value = userPreferences.lineWidth;
-    lineWithValue.textContent = userPreferences.lineWidth + ' px';
-    fillColorPick.value = userPreferences.fillColor;
-    fillOpacityRange.value = userPreferences.fillOpacity;
-    fillWithValue.textContent = userPreferences.fillOpacity + '%';
+  function applyPreferencesToUI() {
     parisToggle.checked = userPreferences.parisEnabled;
-  }
-
-  /** Update the display value for a range input. */
-  function updateSettingDisplay(input, labelEl, suffix) {
-    labelEl.textContent = input.value + (suffix ? ' ' + suffix : '');
-  }
-
-  // ---------- Paint updates -----------------------------------------------
-
-  /** Send paint property updates to the currently loaded layer. */
-  function sendPaintUpdate() {
-    if (!currentLayerId) return;
-
-    var paint = {
-      lineColor: userPreferences.lineColor,
-      lineWidth: parseFloat(userPreferences.lineWidth),
-      fillColor: userPreferences.fillColor,
-      fillOpacity: parseInt(userPreferences.fillOpacity) / 100.0
-    };
-
-    chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
-      if (chrome.runtime.lastError || !tabs || tabs.length === 0) return;
-
-      chrome.tabs.sendMessage(tabs[0].id, {
-        type: 'UPDATE_PAINT',
-        payload: { layerId: currentLayerId, config: { paint: paint } }
-      }, function (response) {
-        if (chrome.runtime.lastError || !response || !response.success) {
-          console.warn('[komoot-overlay] Paint update failed:', response && response.error);
-        }
-      });
-    });
-  }
-
-  function loadCurrentOverlay() {
-    chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
-      if (chrome.runtime.lastError || !tabs || tabs.length === 0) return;
-
-      chrome.tabs.sendMessage(tabs[0].id, { type: 'GET_OVERLAY_STATUS' }, function (response) {
-        if (chrome.runtime.lastError || !response || !response.success || !response.overlays) return;
-        var overlay = response.overlays.find(function (item) { return item.layerId === 'paris-roadworks'; });
-        currentLayerId = overlay ? overlay.layerId : null;
-      });
-    });
   }
 
   // ---------- Status display ----------------------------------------------
@@ -311,12 +211,8 @@
       if (result.komootOverlay_prefs) {
         var prefs = result.komootOverlay_prefs;
 
-        if (prefs.lineColor) userPreferences.lineColor = prefs.lineColor;
-        if (prefs.lineWidth) userPreferences.lineWidth = parseFloat(prefs.lineWidth);
-        if (prefs.fillColor) userPreferences.fillColor = prefs.fillColor;
-        if (prefs.fillOpacity) userPreferences.fillOpacity = parseInt(prefs.fillOpacity);
         if (typeof prefs.parisEnabled === 'boolean') userPreferences.parisEnabled = prefs.parisEnabled;
-        applyLayerSettingsToUI();
+        applyPreferencesToUI();
       }
     });
   }
