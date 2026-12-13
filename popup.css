@@ -63,17 +63,6 @@ header h1 {
   font-size: 11px;
 }
 
-.btn-toggle {
-  flex: 1;
-  text-align: center;
-}
-
-.btn-toggle.active {
-  background: var(--color-primary);
-  color: #fff;
-  border-color: var(--color-primary);
-}
-
 /* === Paris section === */
 
 .preset-header {
@@ -130,13 +119,6 @@ header h1 {
 .setting-row input[type="range"] { flex: 2; }
 
 .setting-value { font-size: 10px; color: var(--color-muted); min-width: 45px; text-align: right; }
-
-/* === Toggle group (ON/OFF) === */
-
-.toggle-group {
-  display: flex;
-  gap: 6px;
-}
 
 /* === Footer === */
 

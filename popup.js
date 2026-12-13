@@ -1,7 +1,7 @@
 /**
  * popup.js — Popup UI logic for the Komoot GeoJSON Overlay extension.
  *
- * Handles Paris data fetching and display, layer settings, overlay toggle,
+ * Handles Paris data fetching and display, layer settings, the Paris toggle,
  * and opt-in diagnostics.
  */
 
@@ -21,9 +21,6 @@
   var fillColorPick = document.getElementById('fill-color-pick');
   var fillOpacityRange = document.getElementById('fill-opacity-range');
   var fillWithValue = document.getElementById('fill-opacity-value');
-
-  var overlayOnBtn = document.getElementById('overlay-on-btn');
-  var overlayOffBtn = document.getElementById('overlay-off-btn');
 
   var featureCountEl = document.getElementById('feature-count');
   var diagnosticsBtn = document.getElementById('diagnostics-btn');
@@ -88,10 +85,6 @@
     lineWidthRange.addEventListener('input', function () { updateSettingDisplay(lineWidthRange, lineWithValue, 'px'); userPreferences.lineWidth = parseFloat(lineWidthRange.value); saveUserPreferences(); sendPaintUpdate(); });
     fillColorPick.addEventListener('input', function () { userPreferences.fillColor = fillColorPick.value; saveUserPreferences(); sendPaintUpdate(); });
     fillOpacityRange.addEventListener('input', function () { updateSettingDisplay(fillOpacityRange, fillWithValue, '%'); userPreferences.fillOpacity = parseInt(fillOpacityRange.value); saveUserPreferences(); sendPaintUpdate(); });
-
-    // Overlay toggle.
-    overlayOnBtn.addEventListener('click', function () { setOverlayVisible(true); });
-    overlayOffBtn.addEventListener('click', function () { setOverlayVisible(false); });
 
     // Diagnostics.
     diagnosticsBtn.addEventListener('click', runDiagnostics);
@@ -211,7 +204,6 @@
               updateStatus('Could not reach the Komoot page script: ' + chrome.runtime.lastError.message);
             } else if (loadResponse && loadResponse.success) {
               currentLayerId = layerId;
-              setOverlayToggleState(true);
               var featureCount = typeof response.featureCount === 'number'
                 ? response.featureCount
                 : response.geojson.features.length;
@@ -248,7 +240,6 @@
         } else if (response && response.success) {
           if (currentLayerId === 'paris-roadworks') currentLayerId = null;
           updateStatus('Paris roadworks removed');
-          loadCurrentOverlay();
         } else {
           updateStatus('Could not remove Paris roadworks: ' + (response && response.error ? response.error : 'No response from the page script'));
         }
@@ -275,60 +266,7 @@
     labelEl.textContent = input.value + (suffix ? ' ' + suffix : '');
   }
 
-  // ---------- Overlay toggle ----------------------------------------------
-
-  /** Set the overlay visibility (ON/OFF). */
-  function setOverlayVisible(visible) {
-    chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
-      if (chrome.runtime.lastError) {
-        updateStatus('Could not find the active tab: ' + chrome.runtime.lastError.message);
-        return;
-      }
-      if (!tabs || tabs.length === 0) {
-        updateStatus('No active tab found.');
-        return;
-      }
-
-      var tabId = tabs[0].id;
-      function applyVisibility(layerId) {
-        chrome.tabs.sendMessage(tabId, {
-          type: 'SET_LAYER_VISIBILITY',
-          payload: { layerId: layerId, visible: visible }
-        }, function (response) {
-          if (chrome.runtime.lastError) {
-            updateStatus('Could not reach the Komoot page script: ' + chrome.runtime.lastError.message);
-          } else if (response && response.success) {
-            currentLayerId = layerId;
-            setOverlayToggleState(visible);
-            updateStatus(visible ? 'Overlay enabled' : 'Overlay disabled');
-          } else {
-            currentLayerId = null;
-            updateStatus('Failed to toggle overlay: ' + (response && response.error ? response.error : 'No response from the page script'));
-          }
-        });
-      }
-
-      if (currentLayerId) {
-        applyVisibility(currentLayerId);
-        return;
-      }
-
-      chrome.tabs.sendMessage(tabId, { type: 'GET_OVERLAY_STATUS' }, function (response) {
-        if (chrome.runtime.lastError) {
-          updateStatus('Could not reach the Komoot page script: ' + chrome.runtime.lastError.message);
-          return;
-        }
-        var overlay = response && response.success && response.overlays &&
-          response.overlays.find(function (item) { return item.layerId === 'paris-roadworks'; });
-        if (!overlay) {
-          updateStatus('No overlay loaded on this tab.');
-          return;
-        }
-
-        applyVisibility(overlay.layerId);
-      });
-    });
-  }
+  // ---------- Paint updates -----------------------------------------------
 
   /** Send paint property updates to the currently loaded layer. */
   function sendPaintUpdate() {
@@ -362,27 +300,9 @@
       chrome.tabs.sendMessage(tabs[0].id, { type: 'GET_OVERLAY_STATUS' }, function (response) {
         if (chrome.runtime.lastError || !response || !response.success || !response.overlays) return;
         var overlay = response.overlays.find(function (item) { return item.layerId === 'paris-roadworks'; });
-        if (!overlay) {
-          currentLayerId = null;
-          overlayOnBtn.classList.remove('active');
-          overlayOffBtn.classList.remove('active');
-          return;
-        }
-
-        currentLayerId = overlay.layerId;
-        if (typeof overlay.visible === 'boolean') setOverlayToggleState(overlay.visible);
+        currentLayerId = overlay ? overlay.layerId : null;
       });
     });
-  }
-
-  function setOverlayToggleState(visible) {
-    if (visible) {
-      overlayOnBtn.classList.add('active');
-      overlayOffBtn.classList.remove('active');
-    } else {
-      overlayOnBtn.classList.remove('active');
-      overlayOffBtn.classList.add('active');
-    }
   }
 
   // ---------- Diagnostics -----------------------------------------------

@@ -62,7 +62,6 @@ interface MapOverlayAdapter {
   hasSource(id: string): boolean;
   setSource(id: string, data: GeoJSON.FeatureCollection): void;
   ensureLayers(layers: OverlayLayer[]): void;
-  setLayerVisibility(id: string, visible: boolean): void;
   removeLayer(id: string): void;
   removeSource(id: string): void;
   onStyleLoad(listener: () => void): () => void;
@@ -128,7 +127,6 @@ observeNavigation(() => adapter.refreshMapReference(reapplyAllOverlays));
 |------|----|-------------|---------|
 | Popup | Service Worker (`chrome.runtime.sendMessage`) | `GET_PARIS_DATA` | `{ forceRefresh?: boolean }` |
 | Popup | Tab (`chrome.tabs.sendMessage`) | `LOAD_GEOJSON` | `{ layerId, geojson, config }` |
-| Popup | Tab | `SET_LAYER_VISIBILITY` | `{ layerId, visible }` |
 | Popup | Tab | `REMOVE_LAYER` | `{ layerId }` |
 | Tab Bridge | Popup/Service Worker | `LAYER_STATUS` | `{ layerId, status, featureCount?, error? }` |
 | Service Worker | Popup | `PARIS_DATA_STATUS` | `{ status, featureCount, fetchedAt, stale, error? }` |
@@ -159,8 +157,6 @@ The popup opens when the user clicks the extension icon:
 │    Fill Color:   [pink]    │  ← color picker
 │    Fill Opacity: [60%]      │  ← number slider
 ├─────────────────────────────┤
-│  [● Overlay ON]  [○ OFF]   │  ← toggle buttons
-├─────────────────────────────┤
 │  Status: 3 features loaded  │  ← info text
 │  [Run compatibility check]  │  ← opt-in diagnostic mode
 │  Result: map handle found   │  ← sanitized check summary
@@ -174,8 +170,8 @@ The popup opens when the user clicks the extension icon:
 3. **Click** the extension icon in the toolbar
 4. **Enable Paris roadworks**
 5. **Configure** colors, opacity, date/status filters, and layer types
-6. **Toggle** the overlay visibility
-7. **Pan/zoom** — the overlay follows automatically (handled by Mapbox GL JS)
+6. **Pan/zoom** — the overlay follows automatically (handled by Mapbox GL JS)
+7. **Disable Paris roadworks** to remove the overlay
 
 ### 3.3 Supported Geometry Types
 

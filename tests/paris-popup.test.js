@@ -8,14 +8,8 @@ function setupPopup(initialOverlays = []) {
   const elements = {};
   for (const match of html.matchAll(/\bid="([^"]+)"/g)) {
     const listeners = {};
-    const classes = new Set();
     elements[match[1]] = {
       style: {}, value: '', checked: false, textContent: '',
-      classList: {
-        add: name => classes.add(name),
-        remove: name => classes.delete(name),
-        contains: name => classes.has(name)
-      },
       addEventListener: (type, handler) => { listeners[type] = handler; },
       dispatch: type => listeners[type]()
     };
@@ -67,20 +61,22 @@ test('Paris controls load and remove the roadworks overlay', () => {
   elements['paris-toggle'].dispatch('change');
   assert.equal(messages.find(message => message.type === 'GET_PARIS_DATA').payload.dateFilter, false);
   assert.equal(messages.find(message => message.type === 'LOAD_GEOJSON').payload.layerId, 'paris-roadworks');
-  assert.equal(elements['overlay-on-btn'].classList.contains('active'), true);
+  assert.equal(elements['overlay-on-btn'], undefined);
+  assert.equal(elements['overlay-off-btn'], undefined);
 
   elements['paris-toggle'].checked = false;
   elements['paris-toggle'].dispatch('change');
   assert.equal(messages.find(message => message.type === 'REMOVE_LAYER').payload.layerId, 'paris-roadworks');
 });
 
-test('visibility controls select Paris rather than a legacy imported overlay', () => {
+test('paint settings target Paris rather than a legacy imported overlay', () => {
   const { elements, messages } = setupPopup([
     { layerId: 'paris-roadworks', visible: true },
     { layerId: 'user-old', visible: true }
   ]);
-  elements['overlay-off-btn'].dispatch('click');
-  assert.equal(messages.find(message => message.type === 'SET_LAYER_VISIBILITY').payload.layerId, 'paris-roadworks');
+  elements['line-color-pick'].value = '#123456';
+  elements['line-color-pick'].dispatch('input');
+  assert.equal(messages.find(message => message.type === 'UPDATE_PAINT').payload.layerId, 'paris-roadworks');
 });
 
 test('Paris date filter and refresh request filtered data', () => {
@@ -96,11 +92,56 @@ test('Paris date filter and refresh request filtered data', () => {
   }
 });
 
-test('visibility controls do not select legacy overlays when Paris is absent', () => {
+test('paint settings do not select legacy overlays when Paris is absent', () => {
   const { elements, messages } = setupPopup([{ layerId: 'user-old', visible: true }]);
-  elements['overlay-on-btn'].dispatch('click');
-  assert.equal(messages.some(message => message.type === 'SET_LAYER_VISIBILITY'), false);
-  assert.equal(elements['feature-count'].textContent, 'No overlay loaded on this tab.');
+  elements['line-color-pick'].dispatch('input');
+  assert.equal(messages.some(message => message.type === 'UPDATE_PAINT'), false);
+});
+
+test('restoring Paris makes layers hidden by the old visibility control visible', async () => {
+  const listeners = new Map();
+  const applied = [];
+  const document = {
+    readyState: 'complete',
+    addEventListener(type, handler) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(handler);
+    },
+    removeEventListener(type, handler) { listeners.get(type)?.delete(handler); },
+    dispatchEvent(event) {
+      if (event.type === 'komootOverlay:request') {
+        if (event.detail.action === 'applyOverlay') applied.push(event.detail.payload);
+        this.dispatchEvent({
+          type: 'komootOverlay:response',
+          detail: { requestId: event.detail.requestId, payload: { ready: true } }
+        });
+      } else {
+        for (const handler of [...(listeners.get(event.type) || [])]) handler(event);
+      }
+    }
+  };
+  const definitions = {
+    'paris-roadworks': { sourceId: 'paris', geojson: {}, layers: [{ visible: false }, { visible: true }] },
+    'user-old': { sourceId: 'old', geojson: {}, layers: [{ visible: false }] }
+  };
+  const chrome = {
+    runtime: {
+      sendMessage(message, callback) { callback({ success: true, tabId: 1 }); },
+      onMessage: { addListener() {} }
+    },
+    storage: { local: { get(keys, callback) { callback({ komootOverlay_tab_1: JSON.stringify(definitions) }); } } }
+  };
+  vm.runInNewContext(fs.readFileSync('content.js', 'utf8'), {
+    document, chrome, window: {},
+    CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
+    setTimeout(callback, delay) { if (delay === 100) callback(); },
+    clearTimeout() {}, setInterval() {}, clearInterval() {}, console
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  const paris = applied.find(overlay => overlay.layerId === 'paris-roadworks');
+  const legacy = applied.find(overlay => overlay.layerId === 'user-old');
+  assert.deepEqual(Array.from(paris.layers, layer => layer.visible), [true, true]);
+  assert.equal(legacy.layers[0].visible, false);
 });
 
 test('worker no longer accepts arbitrary URL fetch requests', () => {

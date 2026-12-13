@@ -127,10 +127,6 @@
           handleLoadGeoJSON(message.payload, sendResponse);
           return true; // Async response.
 
-        case 'SET_LAYER_VISIBILITY':
-          handleSetLayerVisibility(message.payload, sendResponse);
-          return true;
-
         case 'REMOVE_LAYER':
           handleRemoveLayer(message.payload, sendResponse);
           return true;
@@ -210,31 +206,6 @@
     } catch (err) {
       sendResponse({ success: false, error: err.message });
     }
-  }
-
-  /** Process a SET_LAYER_VISIBILITY message. */
-  function handleSetLayerVisibility(payload, sendResponse) {
-    var layerId = payload.layerId;
-    var visible = payload.visible;
-
-    if (!activeOverlays[layerId]) {
-      sendResponse({ success: false, error: 'Layer not found' });
-      return;
-    }
-
-    sendToMainWorld('setVisibility', {
-      layerId: layerId,
-      layers: activeOverlays[layerId].layers,
-      visible: visible
-    }).then(function () {
-      for (var i = 0; i < activeOverlays[layerId].layers.length; i++) {
-        activeOverlays[layerId].layers[i].visible = visible;
-      }
-      persistActiveOverlays();
-      sendResponse({ success: true, layerId: layerId });
-    }).catch(function (err) {
-      sendResponse({ success: false, error: err.message });
-    });
   }
 
   /** Process a REMOVE_LAYER message. */
@@ -390,12 +361,6 @@
         });
         pendingSourceId = null;
         pendingGeojson = null;
-      },
-      setLayerVisibility: function (id, visible) {
-        var overlay = activeOverlays[id.replace(/^komoot-overlay:layer:/, '').replace(/:(point|line|fill|line-outline)$/, '')];
-        if (overlay) {
-          sendToMainWorld('setVisibility', { layerId: overlay.sourceId.replace('komoot-overlay:source:', ''), layers: overlay.layers, visible: visible });
-        }
       }
     };
   }
@@ -540,6 +505,10 @@
             for (var layerId in definitions) {
               if (!definitions.hasOwnProperty(layerId)) continue;
               var overlay = definitions[layerId];
+              if (layerId === 'paris-roadworks') {
+                // Older versions could persist the enabled Paris overlay as hidden.
+                overlay.layers.forEach(function (layer) { layer.visible = true; });
+              }
               activeOverlays[layerId] = overlay;
               sendToMainWorld('applyOverlay', {
                 layerId: layerId,

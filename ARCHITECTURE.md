@@ -73,7 +73,7 @@ The popup is the only direct user control surface. It:
 
 1. loads preferences from `chrome.storage.local`;
 2. activates or refreshes Paris roadworks;
-3. sends overlay paint, visibility, and removal commands to the active tab;
+3. sends overlay paint and removal commands to the active tab;
 4. requests Paris data and status from the service worker;
 5. runs opt-in diagnostics against the active Komoot tab.
 
@@ -113,7 +113,6 @@ Supported tab message types include:
 | Message | Purpose |
 |---|---|
 | `LOAD_GEOJSON` | Validate and add/update an overlay |
-| `SET_LAYER_VISIBILITY` | Show or hide an overlay |
 | `REMOVE_LAYER` | Remove an overlay and its in-tab state |
 | `GET_OVERLAY_STATUS` | Return active overlay summaries |
 | `RUN_DIAGNOSTICS` | Run the main-world diagnostics module |
@@ -154,7 +153,7 @@ Overlay definitions are serialized under a tab-specific key:
 komootOverlay_tab_<tabId>
 ```
 
-The tab ID is obtained from the service worker. Persistence allows overlays to be restored after content-script reload or page initialization. Tab removal deletes this key. Paris data is cached separately.
+The tab ID is obtained from the service worker. Persistence allows overlays to be restored after content-script reload or page initialization. Restored Paris layers are made visible, including layers hidden by the former separate visibility buttons. Tab removal deletes this key. Paris data is cached separately.
 
 ## 4.2 Main-World Bridge: `page-world.js`
 
@@ -181,7 +180,7 @@ Map discovery uses several fallback sources:
 4. React context on canvas ancestors;
 5. direct canvas and library heuristics.
 
-Once found, the implementation creates an adapter with operations such as `isReady`, `hasSource`, `setSource`, `ensureLayers`, `setLayerVisibility`, `removeLayer`, `removeSource`, `onStyleLoad`, and `onMapChange`.
+Once found, the implementation creates an adapter with operations such as `isReady`, `hasSource`, `setSource`, `ensureLayers`, `removeLayer`, `removeSource`, `onStyleLoad`, and `onMapChange`.
 
 ### DOM Event Protocol
 
@@ -201,7 +200,7 @@ sequenceDiagram
     D->>C: match requestId and resolve Promise
 ```
 
-Bridge request types include `getStatus`, `applyOverlay`, `setVisibility`, `removeOverlay`, and diagnostics. Tooltips are registered automatically when overlays are applied or restored.
+Bridge request types include `getStatus`, `applyOverlay`, `removeOverlay`, and diagnostics. Tooltips are registered automatically when overlays are applied or restored.
 
 ## 4.3 Paris Data Path
 

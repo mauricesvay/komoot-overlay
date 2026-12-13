@@ -421,22 +421,6 @@
         }
       },
 
-      /** Toggle visibility of a layer by ID. */
-      setLayerVisibility: function (id, visible) {
-        try {
-          if (!map.getLayer || !map.setLayoutProperty) throw new Error('Map does not support layer visibility');
-          var layer = map.getLayer(id);
-          if (layer) {
-            map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
-            return true;
-          }
-          throw new Error('Layer not found: ' + id);
-        } catch (err) {
-          console.warn('[komoot-overlay] setLayerVisibility error:', err.message);
-          throw err;
-        }
-      },
-
       /** Remove a layer by ID. */
       removeLayer: function (id) {
         try {
@@ -871,23 +855,6 @@
           layers: payload.layers
         };
         registerTooltipHandler(currentAdapter._getMap());
-        dispatchBridgeResponse(requestId, { applied: true });
-        return;
-      }
-
-      if (detail.action === 'setVisibility') {
-        var layers = payload.layers || [];
-        for (var i = 0; i < layers.length; i++) {
-          try {
-            currentAdapter.setLayerVisibility(layers[i].id, payload.visible);
-          } catch (e) {
-            console.warn('setVisibility failed for layer ' + layers[i].id, e);
-          }
-          layers[i].visible = payload.visible;
-        }
-        if (activeOverlayDefinitions[payload.layerId]) {
-          activeOverlayDefinitions[payload.layerId].layers = layers;
-        }
         dispatchBridgeResponse(requestId, { applied: true });
         return;
       }
