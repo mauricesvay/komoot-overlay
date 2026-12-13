@@ -261,7 +261,8 @@
         lineWidth: parseFloat(userPreferences.lineWidth),
         fillColor: userPreferences.fillColor,
         fillOpacity: parseInt(userPreferences.fillOpacity) / 100.0
-      }
+      },
+      tooltipEnabled: userPreferences.tooltipEnabled ? true : false
     };
   }
 

@@ -789,6 +789,8 @@
     var detail = event.detail;
     if (!detail || !detail.requestId || typeof detail.action !== 'string' || detail.action === 'runDiagnostics') return;
 
+    console.log('[komoot-overlay:debug] received action:', detail.action);
+
     var requestId = detail.requestId;
     var payload = detail.payload || {};
 
@@ -862,29 +864,40 @@
       if (detail.action === 'registerTooltipHandler') {
         // Set up a mousemove listener on the map to show tooltips.
         console.log('[komoot-overlay:debug] registerTooltipHandler called');
-        var layerIds = [];
-        for (var oid in activeOverlayDefinitions) {
-          if (!activeOverlayDefinitions.hasOwnProperty(oid)) continue;
-          var ol = activeOverlayDefinitions[oid];
-          for (var li = 0; li < ol.layers.length; li++) {
-            layerIds.push(ol.layers[li].id);
-          }
-        }
 
         // Remove any existing handler before registering a new one (e.g. after style reload).
         if (tooltipMouseHandler) {
-          try { map.off('mousemove', tooltipMouseHandler); } catch (_) {}
+          var currentMap = currentAdapter ? currentAdapter._getMap() : null;
+          try { currentMap.off('mousemove', tooltipMouseHandler); } catch (_) {}
         }
-
-        console.log('[komoot-overlay:debug] layerIds for tooltip:', layerIds);
 
         tooltipMouseHandler = function (e) {
           console.log('[komoot-overlay:debug] map mousemove fired, tooltipEnabled:', tooltipEnabled);
-          if (!tooltipEnabled || !layerIds.length) {
-            console.log('[komoot-overlay:debug] hiding tooltip (enabled:', tooltipEnabled, ', layerIds.length:', layerIds.length + ')');
+          if (!tooltipEnabled) {
+            console.log('[komoot-overlay:debug] hiding tooltip (enabled:', tooltipEnabled, ')');
             hideTooltip();
             return;
           }
+
+          // Collect layer IDs dynamically so newly loaded overlays are included.
+          var layerIds = [];
+          for (var oid in activeOverlayDefinitions) {
+            if (!activeOverlayDefinitions.hasOwnProperty(oid)) continue;
+            var ol = activeOverlayDefinitions[oid];
+            for (var li = 0; li < ol.layers.length; li++) {
+              layerIds.push(ol.layers[li].id);
+            }
+          }
+          console.log('[komoot-overlay:debug] layerIds for tooltip:', layerIds);
+
+          if (!layerIds.length) {
+            console.log('[komoot-overlay:debug] hiding tooltip (no layerIds)');
+            hideTooltip();
+            return;
+          }
+
+          var map = currentAdapter ? currentAdapter._getMap() : null;
+          if (!map) { hideTooltip(); return; }
 
           var features = map.queryRenderedFeatures(e.point, { layers: layerIds });
           console.log('[komoot-overlay:debug] queryRenderedFeatures returned', features ? features.length : 0, 'features');
@@ -899,8 +912,80 @@
           }
         };
 
-        try { map.on('mousemove', tooltipMouseHandler); console.log('[komoot-overlay:debug] mousemove listener registered'); } catch (err) { console.warn('[komoot-overlay:debug] failed to register mousemove:', err.message); }
-        dispatchBridgeResponse(requestId, { registered: true });
+        var map = currentAdapter ? currentAdapter._getMap() : null;
+        try { map && map.on('mousemove', tooltipMouseHandler); } catch (err) { console.warn('[komoot-overlay:debug] failed to register mousemove:', err.message); }
+
+        // Also listen on the canvas element directly.  When the map is wrapped
+        // by Leaflet (leaflet-maplibregl), MapLibre's map.on('mousemove')
+        // never fires because Leaflet intercepts DOM events on its own pane.
+        // Registering on the canvas catches the event regardless.
+        (function registerCanvasListener() {
+          var canvas = null;
+          try { canvas = map.getCanvas(); } catch (_) {}
+          if (!canvas) return;
+          canvas.addEventListener('mousemove', function (domEvent) {
+            // Create a synthetic MapLibre event with point coordinates.
+            var rect = canvas.getBoundingClientRect();
+            var point = {
+              x: domEvent.clientX - rect.left,
+              y: domEvent.clientY - rect.top
+            };
+            var maplibreEvent = Object.create(domEvent);
+            maplibreEvent.point = point;
+            maplibreEvent.originalEvent = domEvent;
+            tooltipMouseHandler(maplibreEvent);
+          });
+        })();
+
+        // Re-register canvas listener on style.load in case Leaflet destroys
+        // and recreates the canvas (e.g. during a zoom animation).
+        (function registerCanvasOnLoad() {
+          try {
+            map.on('style.load', function onCanvasChange() {
+              map.off('style.load', onCanvasChange);
+              setTimeout(function () { map.on('style.load', onCanvasChange); }, 100);
+              (function rebindCanvas() {
+                var canvas = null;
+                try { canvas = map.getCanvas(); } catch (_) {}
+                if (!canvas) return;
+                canvas.onmousemove = null;
+                canvas.addEventListener('mousemove', function (domEvent) {
+                  var rect = canvas.getBoundingClientRect();
+                  var point = {
+                    x: domEvent.clientX - rect.left,
+                    y: domEvent.clientY - rect.top
+                  };
+                  var maplibreEvent = Object.create(domEvent);
+                  maplibreEvent.point = point;
+                  tooltipMouseHandler(maplibreEvent);
+                });
+              })();
+            });
+          } catch (_) {}
+        })();
+
+        // Wait for all GeoJSON sources to finish loading before reporting
+        // registration complete. This prevents queryRenderedFeatures from
+        // returning empty arrays for just-loaded overlays.
+        function sourcesLoaded() {
+          for (var oid in activeOverlayDefinitions) {
+            if (!activeOverlayDefinitions.hasOwnProperty(oid)) continue;
+            var src = map ? map.getSource(activeOverlayDefinitions[oid].sourceId) : null;
+            if (!src) return false;
+            // Maplibre/Mapbox GL exposes source.loaded() starting from v2.x.
+            if (typeof src.loaded === 'function' && !src.loaded()) return false;
+          }
+          return true;
+        }
+
+        // Poll until sources are loaded, with a safety timeout.
+        (function checkSources(retries) {
+          if (retries <= 0 || sourcesLoaded()) {
+            dispatchBridgeResponse(requestId, { registered: true });
+            return;
+          }
+          setTimeout(function () { checkSources(retries - 1); }, 50);
+        })(40);  // Up to 2 seconds (40 * 50ms).
         return;
       }
 

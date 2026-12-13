@@ -235,6 +235,11 @@
           var featureCount = geojson.features ? geojson.features.length : 0;
           sendResponse({ success: true, layerId: layerId, featureCount: featureCount });
           dispatchToPopup({ type: 'LAYER_STATUS', payload: { layerId: layerId, status: 'loaded', featureCount: featureCount } });
+          // Re-register tooltip handler so newly loaded layers are included.
+          if (config && config.tooltipEnabled) {
+            console.log('[komoot-overlay:debug] content.js dispatching registerTooltipHandler');
+            sendToMainWorld('registerTooltipHandler', {});
+          }
         }).catch(function (err) {
           sendResponse({ success: false, error: err.message });
           dispatchToPopup({ type: 'LAYER_STATUS', payload: { layerId: layerId, status: 'error', error: err.message } });
@@ -348,8 +353,9 @@
     console.log('[komoot-overlay:debug] content.js SET_TOOLTIP_ENABLED received, enabled:', enabled);
 
     sendToMainWorld('setTooltipEnabled', { enabled: enabled }).then(function () {
-      console.log('[komoot-overlay:debug] setTooltipEnabled succeeded, now registering tooltip handler');
+      console.log('[komoot-overlay:debug] content.js setTooltipEnabled succeeded, now registering tooltip handler');
       // Also register the tooltip handler if enabling.
+      console.log('[komoot-overlay:debug] content.js dispatching registerTooltipHandler from handleSetTooltipEnabled');
       sendToMainWorld('registerTooltipHandler', {}).then(function () {
         console.log('[komoot-overlay:debug] registerTooltipHandler succeeded');
         sendResponse({ success: true, enabled: enabled });
