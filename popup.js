@@ -27,10 +27,6 @@
   var fillOpacityRange = document.getElementById('fill-opacity-range');
   var fillWithValue = document.getElementById('fill-opacity-value');
 
-  // ---------- Tooltip toggle ----------------------------------------------
-
-  var tooltipToggle = document.getElementById('tooltip-toggle');
-
   var overlayOnBtn = document.getElementById('overlay-on-btn');
   var overlayOffBtn = document.getElementById('overlay-off-btn');
 
@@ -49,8 +45,7 @@
     fillColor: '#ff1493',
     fillOpacity: 30,
     parisEnabled: false,
-    parisDateFilter: false,
-    tooltipEnabled: false
+    parisDateFilter: false
   };
 
   // ---------- Initialization ----------------------------------------------
@@ -108,14 +103,6 @@
     lineWidthRange.addEventListener('input', function () { updateSettingDisplay(lineWidthRange, lineWithValue, 'px'); userPreferences.lineWidth = parseFloat(lineWidthRange.value); saveUserPreferences(); sendPaintUpdate(); });
     fillColorPick.addEventListener('input', function () { userPreferences.fillColor = fillColorPick.value; saveUserPreferences(); sendPaintUpdate(); });
     fillOpacityRange.addEventListener('input', function () { updateSettingDisplay(fillOpacityRange, fillWithValue, '%'); userPreferences.fillOpacity = parseInt(fillOpacityRange.value); saveUserPreferences(); sendPaintUpdate(); });
-
-    // Tooltip toggle.
-    tooltipToggle.addEventListener('change', function () {
-      console.log('[komoot-overlay:debug] popup checkbox toggled:', tooltipToggle.checked);
-      userPreferences.tooltipEnabled = tooltipToggle.checked;
-      saveUserPreferences();
-      sendTooltipToTab(tooltipToggle.checked);
-    });
 
     // Overlay toggle.
     overlayOnBtn.addEventListener('click', function () { setOverlayVisible(true); });
@@ -261,8 +248,7 @@
         lineWidth: parseFloat(userPreferences.lineWidth),
         fillColor: userPreferences.fillColor,
         fillOpacity: parseInt(userPreferences.fillOpacity) / 100.0
-      },
-      tooltipEnabled: userPreferences.tooltipEnabled ? true : false
+      }
     };
   }
 
@@ -424,7 +410,6 @@
     fillWithValue.textContent = userPreferences.fillOpacity + '%';
     parisDateFilter.checked = userPreferences.parisDateFilter;
     parisToggle.checked = userPreferences.parisEnabled;
-    tooltipToggle.checked = !!userPreferences.tooltipEnabled;
   }
 
   /** Update the display value for a range input. */
@@ -505,32 +490,6 @@
       }, function (response) {
         if (chrome.runtime.lastError || !response || !response.success) {
           console.warn('[komoot-overlay] Paint update failed:', response && response.error);
-        }
-      });
-    });
-  }
-
-  /** Send tooltip enable/disable to the active tab. */
-  function sendTooltipToTab(enabled) {
-    console.log('[komoot-overlay:debug] popup sending SET_TOOLTIP_ENABLED to tab, enabled:', enabled);
-    chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
-      if (chrome.runtime.lastError || !tabs || tabs.length === 0) {
-        console.warn('[komoot-overlay:debug] no active tab found for tooltip');
-        return;
-      }
-
-      console.log('[komoot-overlay:debug] sending to tab', tabs[0].id);
-      chrome.tabs.sendMessage(tabs[0].id, {
-        type: 'SET_TOOLTIP_ENABLED',
-        payload: { enabled: enabled }
-      }, function (response) {
-        if (chrome.runtime.lastError) {
-          console.warn('[komoot-overlay:debug] chrome.tabs.sendMessage error:', chrome.runtime.lastError.message);
-          return;
-        }
-        console.log('[komoot-overlay:debug] response from tab:', JSON.stringify(response));
-        if (!response || !response.success) {
-          console.warn('[komoot-overlay] Tooltip toggle failed:', response && response.error);
         }
       });
     });
@@ -664,7 +623,6 @@
         if (prefs.fillOpacity) userPreferences.fillOpacity = parseInt(prefs.fillOpacity);
         if (typeof prefs.parisEnabled === 'boolean') userPreferences.parisEnabled = prefs.parisEnabled;
         if (typeof prefs.parisDateFilter === 'boolean') userPreferences.parisDateFilter = prefs.parisDateFilter;
-        if (typeof prefs.tooltipEnabled === 'boolean') userPreferences.tooltipEnabled = prefs.tooltipEnabled;
         applyLayerSettingsToUI();
       }
     });

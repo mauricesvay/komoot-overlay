@@ -173,10 +173,6 @@
           handleRunDiagnostics(message.payload, sendResponse);
           return true;
 
-        case 'SET_TOOLTIP_ENABLED':
-          handleSetTooltipEnabled(message.payload, sendResponse);
-          return true;
-
         case 'UPDATE_PAINT':
           handleUpdatePaint(message.payload, sendResponse);
           return true;
@@ -235,11 +231,6 @@
           var featureCount = geojson.features ? geojson.features.length : 0;
           sendResponse({ success: true, layerId: layerId, featureCount: featureCount });
           dispatchToPopup({ type: 'LAYER_STATUS', payload: { layerId: layerId, status: 'loaded', featureCount: featureCount } });
-          // Re-register tooltip handler so newly loaded layers are included.
-          if (config && config.tooltipEnabled) {
-            console.log('[komoot-overlay:debug] content.js dispatching registerTooltipHandler');
-            sendToMainWorld('registerTooltipHandler', {});
-          }
         }).catch(function (err) {
           sendResponse({ success: false, error: err.message });
           dispatchToPopup({ type: 'LAYER_STATUS', payload: { layerId: layerId, status: 'error', error: err.message } });
@@ -341,31 +332,6 @@
     }).catch(function () {
       // The main-world diagnostics did not respond; return inconclusive.
       sendResponse({ success: true, requestId: '', pageType: pageType, checks: {}, completedAt: Date.now() });
-    });
-
-    return true;
-  }
-
-  /** Process a SET_TOOLTIP_ENABLED message from the popup. */
-  function handleSetTooltipEnabled(payload, sendResponse) {
-    var enabled = payload.enabled !== false;
-
-    console.log('[komoot-overlay:debug] content.js SET_TOOLTIP_ENABLED received, enabled:', enabled);
-
-    sendToMainWorld('setTooltipEnabled', { enabled: enabled }).then(function () {
-      console.log('[komoot-overlay:debug] content.js setTooltipEnabled succeeded, now registering tooltip handler');
-      // Also register the tooltip handler if enabling.
-      console.log('[komoot-overlay:debug] content.js dispatching registerTooltipHandler from handleSetTooltipEnabled');
-      sendToMainWorld('registerTooltipHandler', {}).then(function () {
-        console.log('[komoot-overlay:debug] registerTooltipHandler succeeded');
-        sendResponse({ success: true, enabled: enabled });
-      }).catch(function (err) {
-        console.warn('[komoot-overlay:debug] registerTooltipHandler failed:', err.message);
-        sendResponse({ success: false, error: err.message });
-      });
-    }).catch(function (err) {
-      console.warn('[komoot-overlay:debug] setTooltipEnabled failed:', err.message);
-      sendResponse({ success: false, error: err.message });
     });
 
     return true;

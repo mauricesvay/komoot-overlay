@@ -200,16 +200,3 @@ header h1 {
 }
 
 .attribution a { color: var(--color-primary); }
-
-/* === Tooltip (feature details) === */
-
-.tooltip {
-  position: fixed; z-index: 999; background: #1f2937; color: #fff;
-  padding: 8px 10px; border-radius: var(--radius); font-size: 11px;
-  max-width: 260px; line-height: 1.4; pointer-events: none;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.2);
-}
-
-.tooltip .tooltip-title { font-weight: 600; margin-bottom: 4px; }
-.tooltip .tooltip-prop { display: flex; gap: 6px; margin-top: 2px; }
-.tooltip .tooltip-label { color: #9ca3af; min-width: 70px; }

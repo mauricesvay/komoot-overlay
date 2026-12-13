@@ -2,6 +2,8 @@
 
 A Chrome extension that displays GeoJSON overlays on Komoot route-planning and tour-editing maps. It can load a local GeoJSON file, fetch a GeoJSON URL, or show Paris roadworks data.
 
+Hover over an overlay feature to see its available properties in a tooltip.
+
 ## Run unpackaged in Chrome
 
 For development and quick iteration, you can run the extension as an **unpackaged** (sideloaded) Chrome extension directly from source — no build step required.
