@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-function setupPopup(initialOverlays = []) {
+function setupPopup(initialOverlays = [], preferences = {}) {
   const html = fs.readFileSync('popup.html', 'utf8');
   const elements = {};
   for (const match of html.matchAll(/\bid="([^"]+)"/g)) {
@@ -17,6 +17,7 @@ function setupPopup(initialOverlays = []) {
   const messages = [];
   let overlays = initialOverlays.slice();
   const geojson = { type: 'FeatureCollection', features: [] };
+  let savedPreferences;
   const chrome = {
     runtime: {
       sendMessage(message, callback) {
@@ -29,7 +30,10 @@ function setupPopup(initialOverlays = []) {
       },
       onMessage: { addListener() {}, removeListener() {} }
     },
-    storage: { local: { get: (keys, callback) => callback({}), set() {} } },
+    storage: { local: {
+      get: (keys, callback) => callback({ komootOverlay_prefs: preferences }),
+      set: values => { savedPreferences = values.komootOverlay_prefs; }
+    } },
     tabs: {
       query: (query, callback) => callback([{ id: 1 }]),
       sendMessage(tabId, message, callback) {
@@ -52,14 +56,15 @@ function setupPopup(initialOverlays = []) {
     document: { readyState: 'complete', getElementById: id => elements[id] },
     chrome, console
   });
-  return { elements, messages };
+  return { elements, messages, getSavedPreferences: () => savedPreferences };
 }
 
 test('Paris controls load and remove the roadworks overlay', () => {
   const { elements, messages } = setupPopup();
   elements['paris-toggle'].checked = true;
   elements['paris-toggle'].dispatch('change');
-  assert.equal(messages.find(message => message.type === 'GET_PARIS_DATA').payload.dateFilter, false);
+  assert.equal(messages.find(message => message.type === 'GET_PARIS_DATA').payload, undefined);
+  assert.equal(elements['paris-date-filter'], undefined);
   assert.equal(messages.find(message => message.type === 'LOAD_GEOJSON').payload.layerId, 'paris-roadworks');
   assert.equal(elements['overlay-on-btn'], undefined);
   assert.equal(elements['overlay-off-btn'], undefined);
@@ -81,17 +86,14 @@ test('paint settings target Paris rather than a legacy imported overlay', () => 
   assert.equal(messages.find(message => message.type === 'UPDATE_PAINT').payload.layerId, 'paris-roadworks');
 });
 
-test('Paris date filter and refresh request filtered data', () => {
-  const { elements, messages } = setupPopup();
-  elements['paris-date-filter'].checked = true;
-  elements['paris-date-filter'].dispatch('change');
+test('refresh ignores a legacy date filter preference', () => {
+  const { elements, messages, getSavedPreferences } = setupPopup([], { parisDateFilter: true });
   elements['paris-refresh-btn'].dispatch('click');
-  const requests = messages.filter(message => message.type === 'GET_PARIS_DATA');
-  assert.equal(requests.length, 2);
-  for (const request of requests) {
-    assert.equal(request.payload.dateFilter, true);
-    assert.equal(request.payload.forceRefresh, true);
-  }
+  const request = messages.find(message => message.type === 'GET_PARIS_DATA');
+  assert.equal(request.payload.forceRefresh, true);
+  assert.equal('dateFilter' in request.payload, false);
+  elements['line-color-pick'].dispatch('input');
+  assert.equal('parisDateFilter' in getSavedPreferences(), false);
 });
 
 test('paint settings do not select legacy overlays when Paris is absent', () => {

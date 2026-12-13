@@ -166,7 +166,7 @@ The popup opens when the user clicks the extension icon:
 2. **Open** the route planner or tour editor, with or without a locale prefix (for example, `/fr-fr/plan/...`)
 3. **Click** the extension icon in the toolbar
 4. **Enable Paris roadworks**
-5. **Configure** colors, opacity, date/status filters, and layer types
+5. **Configure** colors and opacity
 6. **Pan/zoom** — the overlay follows automatically (handled by Mapbox GL JS)
 7. **Disable Paris roadworks** to remove the overlay
 
@@ -192,7 +192,7 @@ https://opendata.paris.fr/api/explore/v2.1/catalog/datasets/chantiers-perturbant
 
 Requirements:
 - By default, filter the exported data to records whose `statut` is `En cours`.
-- Optionally filter using `date_debut <= today <= date_fin`; this must be clearly labeled separately from the status filter.
+- Do not filter active records by their date range.
 - Display and preserve source properties for tooltips and detail views.
 - Use fill color based on `impact_circulation` or `niveau_perturbation`, with an accessible legend.
 - Show `voie`, `impact_circulation_detail`, `date_debut`, `date_fin`, `niveau_perturbation`, and `statut` when available.
@@ -289,7 +289,7 @@ These are intentionally excluded from v1:
 - [ ] Handle SPA navigation and map replacement with bounded retries
 - [ ] Implement tab-scoped popup-to-content-script messaging with acknowledgements
 - [ ] Implement service-worker fetch, cache, stale-state, and once-per-day alarm for Paris Data
-- [ ] Add a built-in Paris roadworks preset with status/date filters and a legend
+- [ ] Add a built-in Paris roadworks preset with status filtering and a legend
 - [ ] Implement feature tooltip/details for Paris construction properties
 - [ ] Display ODbL/source attribution
 - [ ] `popup.html/js/css` — Paris controls, layer controls, and status states

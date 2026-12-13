@@ -12,7 +12,6 @@
   var parisToggle = document.getElementById('paris-toggle');
   var parisInfo = document.getElementById('paris-info');
   var parisRefreshBtn = document.getElementById('paris-refresh-btn');
-  var parisDateFilter = document.getElementById('paris-date-filter');
 
   var lineColorPick = document.getElementById('line-color-pick');
   var lineWidthRange = document.getElementById('line-width-range');
@@ -32,8 +31,7 @@
     lineWidth: 2.5,
     fillColor: '#ff1493',
     fillOpacity: 30,
-    parisEnabled: false,
-    parisDateFilter: false
+    parisEnabled: false
   };
 
   // ---------- Initialization ----------------------------------------------
@@ -66,16 +64,6 @@
 
     // Paris actions.
     parisRefreshBtn.addEventListener('click', refreshParisData);
-    parisDateFilter.addEventListener('change', function () {
-      userPreferences.parisDateFilter = parisDateFilter.checked;
-      saveUserPreferences();
-      if (parisToggle.checked) {
-        activateParisOverlay();
-      } else {
-        refreshParisData();
-      }
-    });
-
     // Layer settings.
     lineColorPick.addEventListener('input', function () { userPreferences.lineColor = lineColorPick.value; saveUserPreferences(); sendPaintUpdate(); });
     lineWidthRange.addEventListener('input', function () { updateSettingDisplay(lineWidthRange, lineWithValue, 'px'); userPreferences.lineWidth = parseFloat(lineWidthRange.value); saveUserPreferences(); sendPaintUpdate(); });
@@ -121,7 +109,7 @@
   function refreshParisData() {
     updateStatus('Refreshing Paris data...');
 
-    chrome.runtime.sendMessage({ type: 'GET_PARIS_DATA', payload: { forceRefresh: true, dateFilter: userPreferences.parisDateFilter } }, function (response) {
+    chrome.runtime.sendMessage({ type: 'GET_PARIS_DATA', payload: { forceRefresh: true } }, function (response) {
       if (!chrome.runtime.lastError) {
         if (response && response.success) {
           parisStatus = { status: 'loaded', featureCount: response.featureCount, fetchedAt: response.fetchedAt };
@@ -171,7 +159,7 @@
       }
 
       // Load cached Paris data and send to the tab.
-      chrome.runtime.sendMessage({ type: 'GET_PARIS_DATA', payload: { dateFilter: userPreferences.parisDateFilter } }, function (response) {
+      chrome.runtime.sendMessage({ type: 'GET_PARIS_DATA' }, function (response) {
         if (chrome.runtime.lastError) {
           updateStatus('Could not retrieve Paris data: ' + chrome.runtime.lastError.message);
           return;
@@ -250,7 +238,6 @@
     fillColorPick.value = userPreferences.fillColor;
     fillOpacityRange.value = userPreferences.fillOpacity;
     fillWithValue.textContent = userPreferences.fillOpacity + '%';
-    parisDateFilter.checked = userPreferences.parisDateFilter;
     parisToggle.checked = userPreferences.parisEnabled;
   }
 
@@ -339,7 +326,6 @@
         if (prefs.fillColor) userPreferences.fillColor = prefs.fillColor;
         if (prefs.fillOpacity) userPreferences.fillOpacity = parseInt(prefs.fillOpacity);
         if (typeof prefs.parisEnabled === 'boolean') userPreferences.parisEnabled = prefs.parisEnabled;
-        if (typeof prefs.parisDateFilter === 'boolean') userPreferences.parisDateFilter = prefs.parisDateFilter;
         applyLayerSettingsToUI();
       }
     });

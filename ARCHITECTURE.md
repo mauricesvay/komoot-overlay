@@ -211,11 +211,12 @@ The service worker:
 2. rejects oversize or non-HTTPS responses;
 3. removes features without geometry;
 4. keeps records whose `statut` is `En cours`;
-5. optionally filters by `date_debut` and `date_fin`;
-6. caps the result at 50,000 features;
-7. caches the GeoJSON and metadata in `chrome.storage.local`;
-8. marks cached data stale after 24 hours;
-9. broadcasts refresh status to open popups and Komoot tabs.
+5. caps the result at 50,000 features;
+6. caches the GeoJSON and metadata in `chrome.storage.local`;
+7. marks cached data stale after 24 hours;
+8. broadcasts refresh status to open popups and Komoot tabs.
+
+Caches created with the former date filter are ignored, because they may omit active roadworks.
 
 ## 5. End-to-End Flows
 
@@ -227,10 +228,10 @@ sequenceDiagram
     participant W as Service worker
     participant C as content.js
 
-    P->>W: GET_PARIS_DATA(forceRefresh/dateFilter)
-    alt Valid cache matching filter
+    P->>W: GET_PARIS_DATA(forceRefresh)
+    alt Valid cache
         W->>P: cached GeoJSON + metadata
-    else Cache missing/mismatched
+    else Cache missing or previously date-filtered
         W->>W: Fetch/filter/cap data
         W->>P: GeoJSON + metadata
     end
@@ -257,10 +258,10 @@ The main-world bridge observes `pushState`, `replaceState`, `popstate`, canvas m
 
 | Key | Owner | Contents |
 |---|---|---|
-| `komootOverlay_prefs` | Popup | Colors, widths, opacity, Paris toggle/filter |
+| `komootOverlay_prefs` | Popup | Colors, widths, opacity, Paris toggle |
 | `komootOverlay_tab_<tabId>` | Content script | Serialized active overlay definitions |
 | `paris_data_cache` | Service worker | Latest successful Paris GeoJSON JSON string |
-| `paris_data_metadata` | Service worker | Fetch time, count, skipped count, stale/error/filter state |
+| `paris_data_metadata` | Service worker | Fetch time, count, skipped count, stale/error state |
 
 All values use `chrome.storage.local`.
 

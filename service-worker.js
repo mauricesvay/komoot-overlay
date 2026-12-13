@@ -26,8 +26,7 @@
    *
    * @returns {Promise<{geojson: object, skippedFeatureCount: number}>}
    */
-  function fetchParisData(options) {
-    options = options || {};
+  function fetchParisData() {
     return fetch(PARIS_DATA_URL, { signal: AbortSignal.timeout(30000) })
       .then(function (response) {
         if (!response.ok) throw new Error('Network response was not ok: ' + response.status);
@@ -47,7 +46,7 @@
             throw new Error('Response exceeds size limit of ' + (MAX_RESPONSE_SIZE / 1024 / 1024) + ' MB');
           }
 
-          return parseAndValidateParisData(text, options);
+          return parseAndValidateParisData(text);
         });
       })
       .catch(function (err) {
@@ -56,9 +55,8 @@
       });
   }
 
-  /** Parse Paris GeoJSON, skip unrenderable records, and apply the active filters. */
-  function parseAndValidateParisData(text, options) {
-    options = options || {};
+  /** Parse Paris GeoJSON, skip unrenderable records, and keep active roadworks. */
+  function parseAndValidateParisData(text) {
     var geojson;
 
     try {
@@ -81,23 +79,6 @@
       // Accept "En cours" (active) status by default.
       return statut === 'En cours';
     });
-
-    if (options.dateFilter === true) {
-      var today = new Date();
-      today.setHours(0, 0, 0, 0);
-
-      filteredFeatures = filteredFeatures.filter(function (feature) {
-        if (!feature.properties) return true;
-
-        var dateDebut = parseDateProperty(feature.properties.date_debut);
-        var dateFin = parseDateProperty(feature.properties.date_fin);
-
-        if (dateDebut && dateFin) {
-          return !((today < dateDebut) || (today > dateFin));
-        }
-        return true;
-      });
-    }
 
     // Enforce feature limit for performance.
     if (filteredFeatures.length > MAX_FEATURES) {
@@ -124,30 +105,16 @@
     return skippedFeatureCount;
   }
 
-  /** Parse a date property string to a Date object, handling null/invalid values. */
-  function parseDateProperty(value) {
-    if (!value || typeof value !== 'string') return null;
-
-    try {
-      var parsed = new Date(value);
-      return isNaN(parsed.getTime()) ? null : parsed;
-    } catch (_) {
-      return null;
-    }
-  }
-
   // ---------- Caching -----------------------------------------------------
 
   /** Save Paris data to local storage with metadata. */
-  function cacheParisData(geojson, options, skippedFeatureCount) {
-    options = options || {};
+  function cacheParisData(geojson, skippedFeatureCount) {
     var metadata = {
       fetchedAt: Date.now(),
       featureCount: geojson.features ? geojson.features.length : 0,
       skippedFeatureCount: skippedFeatureCount || 0,
       stale: false,
-      error: null,
-      dateFilter: options.dateFilter === true
+      error: null
     };
 
     try {
@@ -175,6 +142,11 @@
         try {
           var geojson = JSON.parse(cacheStr);
           var metadata = JSON.parse(metadataStr);
+          // Older date-filtered caches cannot represent the complete active dataset.
+          if (metadata.dateFilter === true) {
+            resolve({ data: null, metadata: null });
+            return;
+          }
           var skippedFeatureCount = filterParisFeaturesWithoutGeometry(geojson);
           metadata.featureCount = geojson.features.length;
           metadata.skippedFeatureCount =
@@ -224,11 +196,10 @@
   }
 
   /** Refresh Paris data: fetch, cache, and notify all popup listeners. */
-  function refreshParisData(options) {
-    options = options || { dateFilter: false };
-    fetchParisData(options)
+  function refreshParisData() {
+    fetchParisData()
       .then(function (result) {
-        cacheParisData(result.geojson, options, result.skippedFeatureCount);
+        cacheParisData(result.geojson, result.skippedFeatureCount);
 
         // Notify all popup listeners about the successful refresh.
         notifyPopupListeners({ type: 'PARIS_DATA_STATUS', payload: { status: 'refreshed', featureCount: result.geojson.features.length, skippedFeatureCount: result.skippedFeatureCount, fetchedAt: Date.now(), stale: false } });
@@ -328,14 +299,11 @@
   /** Handle a GET_PARIS_DATA request from the popup. */
   function handleGetParisData(payload, sendResponse) {
     var forceRefresh = payload && payload.forceRefresh === true;
-    var dateFilter = payload && payload.dateFilter === true;
-    var options = { dateFilter: dateFilter };
-
     if (forceRefresh) {
       // Force a network refresh.
-      fetchParisData(options)
+      fetchParisData()
         .then(function (result) {
-          cacheParisData(result.geojson, options, result.skippedFeatureCount);
+          cacheParisData(result.geojson, result.skippedFeatureCount);
 
           // Notify popup of success.
           chrome.runtime.sendMessage({ type: 'PARIS_DATA_STATUS', payload: { status: 'refreshed', featureCount: result.geojson.features.length, skippedFeatureCount: result.skippedFeatureCount, fetchedAt: Date.now(), stale: false } }, function () {
@@ -359,19 +327,16 @@
 
     } else {
       getCachedParisData().then(function (cached) {
-        var cachedMatchesFilter = cached.metadata &&
-          (cached.metadata.dateFilter === true) === dateFilter;
-        if (cached.data && cachedMatchesFilter) {
+        if (cached.data && cached.metadata) {
           sendResponse({ success: true, geojson: cached.data, metadata: cached.metadata, skippedFeatureCount: cached.metadata.skippedFeatureCount || 0 });
         } else {
-          fetchParisData(options).then(function (result) {
-            cacheParisData(result.geojson, options, result.skippedFeatureCount);
+          fetchParisData().then(function (result) {
+            cacheParisData(result.geojson, result.skippedFeatureCount);
             sendResponse({ success: true, geojson: result.geojson, skippedFeatureCount: result.skippedFeatureCount, metadata: {
               fetchedAt: Date.now(),
               featureCount: result.geojson.features.length,
               skippedFeatureCount: result.skippedFeatureCount,
-              stale: false,
-              dateFilter: dateFilter
+              stale: false
             }});
           }).catch(function (err) {
             if (cached.data && cached.metadata) {
