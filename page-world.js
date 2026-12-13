@@ -12,11 +12,6 @@
 
   // ---------- helpers -----------------------------------------------------
 
-  /** Build a namespaced layer/source ID to avoid collisions. */
-  function namespaceId(prefix, id) {
-    return 'komoot-overlay:' + prefix + ':' + id;
-  }
-
   // ---------- Tooltip -----------------------------------------------------
 
   /** Inject tooltip styles into the page (once). */
@@ -297,9 +292,6 @@
    * @returns {object} An object implementing the MapOverlayAdapter interface.
    */
   function createAdapter(map) {
-    var styleLoadListeners = [];
-    var mapChangeListeners = [];
-
     // Register a one-time 'style.load' listener on the map.
     function registerStyleLoadHandler() {
       try {
@@ -309,9 +301,6 @@
           map.off('style.load', onStyleLoad);
           // Re-register for future style reloads.
           setTimeout(function () { map.on('style.load', onStyleLoad); }, 100);
-          for (var i = 0; i < styleLoadListeners.length; i++) {
-            styleLoadListeners[i]();
-          }
           for (var overlayId in activeOverlayDefinitions) {
             if (activeOverlayDefinitions.hasOwnProperty(overlayId)) {
               var overlay = activeOverlayDefinitions[overlayId];
@@ -343,15 +332,6 @@
       isReady: function () {
         try {
           return map.isStyleLoaded ? map.isStyleLoaded() : true;
-        } catch (_) {
-          return false;
-        }
-      },
-
-      /** Check whether a source with the given ID already exists. */
-      hasSource: function (id) {
-        try {
-          return map.getSource ? !!map.getSource(id) : false;
         } catch (_) {
           return false;
         }
@@ -445,34 +425,6 @@
         }
       },
 
-      /** Register a callback to fire when the style reloads. Returns an unsubscribe function. */
-      onStyleLoad: function (listener) {
-        styleLoadListeners.push(listener);
-        return function () {
-          var idx = styleLoadListeners.indexOf(listener);
-          if (idx !== -1) { styleLoadListeners.splice(idx, 1); }
-        };
-      },
-
-      /** Register a callback to fire on map-relevant changes. Returns an unsubscribe function. */
-      onMapChange: function (listener) {
-        mapChangeListeners.push(listener);
-
-        // Listen for style.load as a proxy for map changes.
-        try {
-          map.on('style.load', function () {
-            for (var i = 0; i < mapChangeListeners.length; i++) {
-              mapChangeListeners[i]();
-            }
-          });
-        } catch (_) {}
-
-        return function () {
-          var idx = mapChangeListeners.indexOf(listener);
-          if (idx !== -1) { mapChangeListeners.splice(idx, 1); }
-        };
-      },
-
       /** Get the current map bounds. */
       getBounds: function () {
         return getBounds(map);
@@ -505,14 +457,6 @@
 
   /** The currently discovered map adapter, or null. */
   var currentAdapter = null;
-
-  /** Interval ID for periodic map-instance discovery. Cleared when the adapter is removed. */
-  var mapInstanceInterval = null;
-
-  /** Clear the periodic map-instance polling interval. */
-  function clearMapInstancePolling() {
-    if (mapInstanceInterval !== null) { clearInterval(mapInstanceInterval); mapInstanceInterval = null; }
-  }
 
   /** Whether we are actively trying to find the map. */
   var isSearching = false;
@@ -652,12 +596,8 @@
   // ---------- Expose to content script ------------------------------------
 
   window.__komootOverlayBridge = {
-    startDiscovery: startDiscovery,
-    refreshMapReference: refreshMapReference,
     observeNavigation: observeNavigation,
-    namespaceId: namespaceId,
-    _getMap: function () { return currentAdapter ? currentAdapter._getMap() : null; },
-    _createAdapter: function (mapInstance) { return createAdapter(mapInstance); }
+    _getMap: function () { return currentAdapter ? currentAdapter._getMap() : null; }
   };
 
   var activeOverlayDefinitions = {};
@@ -788,7 +728,6 @@
           currentAdapter.removeSource(definition.sourceId);
           delete activeOverlayDefinitions[payload.layerId];
         }
-        if (!currentAdapter) { clearMapInstancePolling(); }
         dispatchBridgeResponse(requestId, { removed: true });
         return;
       }
@@ -824,7 +763,7 @@
   });
 
   var lastObservedMap = currentAdapter ? currentAdapter._getMap() : null;
-  mapInstanceInterval = setInterval(function () {
+  setInterval(function () {
     var discovered = findMapInstance();
     if (!discovered) return;
     if (discovered !== lastObservedMap) {

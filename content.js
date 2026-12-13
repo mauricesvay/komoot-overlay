@@ -22,12 +22,6 @@
   /** The current map adapter, once discovered. */
   var mapAdapter = null;
 
-  /** Map of request IDs to pending callbacks (for acknowledgements). */
-  var pendingRequests = {};
-
-  /** Maximum number of requests to keep in the queue before giving up. */
-  var MAX_PENDING_REQUESTS = 50;
-
   var persistedTabId = null;
 
   // ---------- DOM event communication with main-world bridge ---------------
@@ -42,7 +36,6 @@
       function cleanup() {
         document.removeEventListener('komootOverlay:response', handler);
         clearTimeout(timeoutId);
-        delete pendingRequests[requestId];
       }
 
       var handler = function (event) {
@@ -63,13 +56,6 @@
         cleanup();
         reject(new Error('Main-world bridge did not respond within 10 seconds'));
       }, 10000);
-
-      if (Object.keys(pendingRequests).length >= MAX_PENDING_REQUESTS) {
-        var keys = Object.keys(pendingRequests);
-        delete pendingRequests[keys[0]];
-      }
-
-      pendingRequests[requestId] = { resolve: resolve, reject: reject };
 
       // Register the listener before dispatch because the bridge may respond synchronously.
       try {
@@ -502,16 +488,17 @@
     var layerIds = Object.keys(activeOverlays);
     for (var i = 0; i < layerIds.length; i++) {
       var overlay = activeOverlays[layerIds[i]];
+      (function (overlayToReapply) {
+        getAdapterOrCreate(function (adapter) {
+          if (!adapter || !adapter.isReady()) return;
 
-      getAdapterOrCreate(function (adapter) {
-        if (!adapter || !adapter.isReady()) return;
+          // Re-add the source and re-ensure layers.
+          adapter.setSource(overlayToReapply.sourceId, overlayToReapply.geojson);
+          adapter.ensureLayers(overlayToReapply.layers);
 
-        // Re-add the source and re-ensure layers.
-        adapter.setSource(overlay.sourceId, overlay.geojson);
-        adapter.ensureLayers(overlay.layers);
-
-        dispatchToPopup({ type: 'OVERLAY_REAPPLIED', payload: { layerId: overlay.sourceId.replace('komoot-overlay:source:', '') } });
-      });
+          dispatchToPopup({ type: 'OVERLAY_REAPPLIED', payload: { layerId: overlayToReapply.sourceId.replace('komoot-overlay:source:', '') } });
+        });
+      })(overlay);
     }
 
     dispatchToPopup({ type: 'NAVIGATION_DETECTED', payload: {} });

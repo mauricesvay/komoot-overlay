@@ -148,6 +148,73 @@ test('restoring Paris makes layers hidden by the old visibility control visible'
   assert.equal(legacy.layers[0].visible, false);
 });
 
+test('SPA navigation reapplies each restored overlay with its own definition', async () => {
+  const listeners = new Map();
+  const applied = [];
+  let navigate;
+  const document = {
+    readyState: 'complete',
+    addEventListener(type, handler) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(handler);
+    },
+    removeEventListener(type, handler) { listeners.get(type)?.delete(handler); },
+    dispatchEvent(event) {
+      if (event.type === 'komootOverlay:request') {
+        if (event.detail.action === 'getStatus') {
+          this.dispatchEvent({
+            type: 'komootOverlay:response',
+            detail: { requestId: event.detail.requestId, payload: { ready: true } }
+          });
+        } else if (event.detail.action === 'applyOverlay') {
+          applied.push(event.detail.payload);
+          this.dispatchEvent({
+            type: 'komootOverlay:response',
+            detail: { requestId: event.detail.requestId, payload: { applied: true } }
+          });
+        }
+      } else {
+        for (const handler of [...(listeners.get(event.type) || [])]) handler(event);
+      }
+    }
+  };
+  const definitions = {
+    paris: { sourceId: 'komoot-overlay:source:paris', geojson: { type: 'FeatureCollection', features: [] }, layers: [{ id: 'paris-layer' }] },
+    legacy: { sourceId: 'komoot-overlay:source:legacy', geojson: { type: 'FeatureCollection', features: [] }, layers: [{ id: 'legacy-layer' }] }
+  };
+  const chrome = {
+    runtime: {
+      sendMessage(message, callback) { callback({ success: true, tabId: 1 }); },
+      onMessage: { addListener() {} }
+    },
+    storage: { local: { get(keys, callback) { callback({ komootOverlay_tab_1: JSON.stringify(definitions) }); } } }
+  };
+  const window = {
+    __komootOverlayBridge: {
+      observeNavigation(handler) { navigate = handler; },
+      _getMap() { return { on() {} }; }
+    }
+  };
+  vm.runInNewContext(fs.readFileSync('content.js', 'utf8'), {
+    document, chrome, window,
+    CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
+    setTimeout(callback, delay) { if (delay === 100) callback(); },
+    clearTimeout() {}, setInterval() {}, clearInterval() {}, console
+  });
+  await new Promise(resolve => setImmediate(resolve));
+
+  applied.length = 0;
+  navigate();
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.deepEqual(
+    applied.map(payload => payload.layerId).sort(),
+    ['legacy', 'paris']
+  );
+  assert.equal(applied.find(payload => payload.layerId === 'paris').sourceId, 'komoot-overlay:source:paris');
+  assert.equal(applied.find(payload => payload.layerId === 'legacy').sourceId, 'komoot-overlay:source:legacy');
+});
+
 test('worker no longer accepts arbitrary URL fetch requests', () => {
   let onMessage;
   let fetched = false;
