@@ -1,19 +1,14 @@
 /**
  * popup.js — Popup UI logic for the Komoot GeoJSON Overlay extension.
  *
- * Handles file picker interaction, URL loading, Paris data fetching and display,
- * layer setting controls, overlay toggle, and opt-in diagnostics.
+ * Handles Paris data fetching and display, layer settings, overlay toggle,
+ * and opt-in diagnostics.
  */
 
 (function () {
   'use strict';
 
   // ---------- DOM references ----------------------------------------------
-
-  var filePickerBtn = document.getElementById('file-picker-btn');
-  var geojsonFileInput = document.getElementById('geojson-file-input');
-  var geojsonUrlInput = document.getElementById('geojson-url');
-  var loadUrlBtn = document.getElementById('load-url-btn');
 
   var parisToggle = document.getElementById('paris-toggle');
   var parisInfo = document.getElementById('paris-info');
@@ -64,16 +59,6 @@
 
   /** Wire up all event listeners on DOM elements. */
   function wireEventListeners() {
-    // File picker.
-    filePickerBtn.addEventListener('click', function () {
-      updateStatus('Choose a GeoJSON file...');
-      geojsonFileInput.click();
-    });
-    geojsonFileInput.addEventListener('change', handleFilePick);
-
-    // URL input.
-    loadUrlBtn.addEventListener('click', handleUrlLoad);
-
     // Paris toggle.
     parisToggle.addEventListener('change', function () {
       userPreferences.parisEnabled = parisToggle.checked;
@@ -111,133 +96,6 @@
     // Diagnostics.
     diagnosticsBtn.addEventListener('click', runDiagnostics);
 
-  }
-
-  // ---------- File handling -----------------------------------------------
-
-  /** Handle a file picked via the file picker dialog. */
-  function handleFilePick() {
-    var file = geojsonFileInput.files[0];
-
-    if (!file) {
-      updateStatus('No file selected.');
-      return;
-    }
-
-    var reader = new FileReader();
-
-    reader.onload = function (event) {
-      try {
-        var geojson = JSON.parse(event.target.result);
-
-        // Validate GeoJSON.
-        var validationError = validateGeoJSON(geojson);
-        if (validationError) {
-          updateStatus('Validation error: ' + validationError);
-          return;
-        }
-
-        updateStatus('Sending ' + file.name + ' to Komoot...');
-        loadGeoJSONIntoTab(geojson, { name: file.name });
-
-      } catch (err) {
-        updateStatus('Could not process file: ' + err.message);
-      } finally {
-        geojsonFileInput.value = '';
-      }
-    };
-
-    reader.onerror = function () {
-      updateStatus('Failed to read file: ' + (reader.error ? reader.error.message : 'Unknown file read error'));
-      geojsonFileInput.value = '';
-    };
-    reader.onabort = function () {
-      updateStatus('File reading was cancelled.');
-      geojsonFileInput.value = '';
-    };
-
-    // Enforce a size limit (5 MB for local files).
-    if (file.size > 5 * 1024 * 1024) {
-      updateStatus('File too large (max 5 MB). ' + file.name + ' is ' + formatFileSize(file.size));
-      geojsonFileInput.value = '';
-      return;
-    }
-
-    updateStatus('Reading ' + file.name + '...');
-    try {
-      reader.readAsText(file);
-    } catch (err) {
-      updateStatus('Failed to read file: ' + err.message);
-      geojsonFileInput.value = '';
-    }
-  }
-
-  /** Handle a URL entered in the text input. */
-  function handleUrlLoad() {
-    var url = geojsonUrlInput.value.trim();
-
-    if (!url) return;
-
-    // Validate URL format.
-    try { new URL(url); } catch (_) { updateStatus('Invalid URL: ' + url); return; }
-
-    // Enforce HTTPS.
-    if (!url.startsWith('https://')) { updateStatus('Only HTTPS URLs are accepted: ' + url); return; }
-
-    // Send to service worker for fetching.
-    fetchUrlAndLoad(url);
-
-    geojsonUrlInput.value = '';
-  }
-
-  /** Fetch a URL via the service worker and load the result as GeoJSON. */
-  function fetchUrlAndLoad(url) {
-    chrome.runtime.sendMessage({ type: 'FETCH_URL_GEOJSON', payload: { url: url } }, function (response) {
-      if (!chrome.runtime.lastError) {
-        if (response && response.success && response.geojson) {
-          loadGeoJSONIntoTab(response.geojson, { url: url });
-        } else if (response) {
-          updateStatus('Failed to load URL: ' + (response.error || 'Unknown error'));
-        } else {
-          updateStatus('No response from extension');
-        }
-      } else {
-        updateStatus('Could not reach the extension: ' + chrome.runtime.lastError.message);
-      }
-    });
-  }
-
-  // ---------- GeoJSON loading ---------------------------------------------
-
-  /** Send a GeoJSON FeatureCollection to the active tab's content script. */
-  function loadGeoJSONIntoTab(geojson, sourceInfo) {
-    chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
-      if (chrome.runtime.lastError) {
-        updateStatus('Could not find the active tab: ' + chrome.runtime.lastError.message);
-        return;
-      }
-      if (!tabs || tabs.length === 0) {
-        updateStatus('No active tab found.');
-        return;
-      }
-
-      var layerId = 'user-' + Date.now().toString(36);
-
-      var config = buildConfigFromSettings();
-      config.visible = true;
-
-      chrome.tabs.sendMessage(tabs[0].id, { type: 'LOAD_GEOJSON', payload: { layerId: layerId, geojson: geojson, config: config } }, function (response) {
-        if (chrome.runtime.lastError) {
-          updateStatus('Could not reach the tab: ' + chrome.runtime.lastError.message);
-        } else if (response && response.success) {
-          currentLayerId = layerId;
-          setOverlayToggleState(true);
-          updateStatus(response.featureCount + ' features loaded from ' + (sourceInfo.name || sourceInfo.url || 'data'));
-        } else {
-          updateStatus('Failed to load: ' + (response && response.error ? response.error : 'No response from the page script'));
-        }
-      });
-    });
   }
 
   /** Build a layer config object from current UI settings. */
@@ -460,12 +318,14 @@
           updateStatus('Could not reach the Komoot page script: ' + chrome.runtime.lastError.message);
           return;
         }
-        if (!response || !response.success || !response.overlays || response.overlays.length === 0) {
+        var overlay = response && response.success && response.overlays &&
+          response.overlays.find(function (item) { return item.layerId === 'paris-roadworks'; });
+        if (!overlay) {
           updateStatus('No overlay loaded on this tab.');
           return;
         }
 
-        applyVisibility(response.overlays[response.overlays.length - 1].layerId);
+        applyVisibility(overlay.layerId);
       });
     });
   }
@@ -501,14 +361,14 @@
 
       chrome.tabs.sendMessage(tabs[0].id, { type: 'GET_OVERLAY_STATUS' }, function (response) {
         if (chrome.runtime.lastError || !response || !response.success || !response.overlays) return;
-        if (response.overlays.length === 0) {
+        var overlay = response.overlays.find(function (item) { return item.layerId === 'paris-roadworks'; });
+        if (!overlay) {
           currentLayerId = null;
           overlayOnBtn.classList.remove('active');
           overlayOffBtn.classList.remove('active');
           return;
         }
 
-        var overlay = response.overlays[response.overlays.length - 1];
         currentLayerId = overlay.layerId;
         if (typeof overlay.visible === 'boolean') setOverlayToggleState(overlay.visible);
       });
@@ -652,13 +512,6 @@
     var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
     return day + ' ' + months[date.getMonth()] + ' ' + date.getFullYear();
-  }
-
-  /** Format a file size in human-readable form. */
-  function formatFileSize(bytes) {
-    if (bytes < 1024) return bytes + ' B';
-    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-    return (bytes / 1024 / 1024).toFixed(1) + ' MB';
   }
 
   // ---------- Start on DOM ready ------------------------------------------

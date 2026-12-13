@@ -12,7 +12,7 @@ Firefox support looks feasible without rewriting the overlay logic. The main wor
 
 - **Keep the existing `chrome.*` API calls initially.** [popup.js](../popup.js) and [service-worker.js](../service-worker.js) use callback-style `chrome.*` APIs, which Firefox supports. A migration to `browser.*` and a polyfill is optional, not a prerequisite.
 
-- **Validate permissions and behavior in Firefox.** The existing Komoot and Paris host permissions appear to cover the current page injection and data-fetching features. Test popup-to-tab messaging, storage, alarms, URL fetching, and overlay rendering on Firefox itself, including the supported minimum version.
+- **Validate permissions and behavior in Firefox.** The existing Komoot and Paris host permissions appear to cover the current page injection and data-fetching features. Test popup-to-tab messaging, storage, alarms, Paris data fetching, and overlay rendering on Firefox itself, including the supported minimum version.
 
 - **Add a Firefox packaging/release check.** The repository currently has no apparent build or test configuration, so there is no existing Firefox target to extend. At minimum, validate both manifests and install/run the Firefox package locally before publishing.
 

@@ -13,19 +13,7 @@
       <h1>Komoot Overlay</h1>
     </header>
 
-    <!-- GeoJSON Loading -->
-    <section id="geojson-section" class="section">
-      <button id="file-picker-btn" class="btn btn-primary">📂 Load GeoJSON File</button>
-      <input type="file" id="geojson-file-input" accept=".geojson,.json" hidden>
-
-      <div class="url-input-row">
-        <label for="geojson-url" class="sr-only">Or enter URL:</label>
-        <input type="url" id="geojson-url" placeholder="https://example.com/data.geojson">
-        <button id="load-url-btn" class="btn btn-secondary">Load</button>
-      </div>
-    </section>
-
-    <!-- Paris Roadworks Preset -->
+    <!-- Paris Roadworks -->
     <section id="paris-section" class="section">
       <div class="preset-header">
         <input type="checkbox" id="paris-toggle">
@@ -91,7 +79,6 @@
 
   </div>
 
-  <script src="lib/validation.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

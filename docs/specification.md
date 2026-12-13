@@ -2,9 +2,7 @@
 
 ## 1. Overview
 
-A Chrome/Chromium Manifest V3 extension that displays geographic overlays on Komoot maps. Version 1 supports:
-- User-supplied GeoJSON loaded from a local file or HTTPS URL.
-- The Paris open-data dataset “Travaux perturbants la circulation” (`chantiers-perturbants`) as a built-in data source.
+A Chrome/Chromium Manifest V3 extension that displays the Paris open-data dataset “Travaux perturbants la circulation” (`chantiers-perturbants`) on Komoot maps.
 
 The extension detects the current Komoot map, adds GeoJSON sources and layers above the base map, and keeps those layers after Komoot SPA navigation and style changes. It must not mutate Komoot's routing or base-map style.
 
@@ -32,8 +30,8 @@ This is a technical hypothesis, not an API guarantee. The implementation must fi
 
 ```
 ┌──────────────┐  ┌───────────────┐  ┌────────────────────┐
-│ Popup / UI   │──│ MV3 service   │──│ Paris Data API or  │
-│             │  │ worker        │  │ local/HTTPS source │
+│ Popup / UI   │──│ MV3 service   │──│ Paris Data API     │
+│             │  │ worker        │  │                   │
 └──────┬───────┘  └───────┬───────┘  └────────────────────┘
        │                  │
        └──────── chrome.tabs.sendMessage / runtime messaging
@@ -88,8 +86,8 @@ komoot-geojson-overlay/
 ├── content.js             # Isolated-world messaging and SPA/navigation bridge
 ├── page-world.js          # Main-world map discovery and Mapbox adapter
 ├── diagnostics.js         # Opt-in, local-only compatibility checks and report
-├── popup.html             # Popup UI — file picker + layer config
-├── popup.js               # Popup logic — read GeoJSON, pass to content script via messaging
+├── popup.html             # Popup UI — Paris controls + layer config
+├── popup.js               # Popup logic — request Paris data, pass to content script
 ├── popup.css              # Popup styling
 └── icons/                 # Extension icons (16, 48, 128)
 ```
@@ -149,12 +147,7 @@ The popup opens when the user clicks the extension icon:
 
 ```
 ┌─────────────────────────────┐
-│  📂 Load GeoJSON File       │  ← file picker button (accept .geojson, .json)
-│                             │
-│  ▶ Or enter URL:            │  ← text input + "Load" button
-│    https://example.com/...  │
-├─────────────────────────────┤
-│  ○ Paris roadworks          │  ← built-in preset, off by default
+│  ○ Paris roadworks          │  ← off by default
 │    68 active records        │
 │    Updated 07 Dec 2026     │
 │    [Refresh]                │
@@ -179,9 +172,9 @@ The popup opens when the user clicks the extension icon:
 1. **Install** the extension from Chrome Web Store
 2. **Open** the route planner or tour editor, with or without a locale prefix (for example, `/fr-fr/plan/...`)
 3. **Click** the extension icon in the toolbar
-4. **Enable Paris roadworks** or load GeoJSON via file picker/URL
+4. **Enable Paris roadworks**
 5. **Configure** colors, opacity, date/status filters, and layer types
-6. **Toggle** each overlay independently
+6. **Toggle** the overlay visibility
 7. **Pan/zoom** — the overlay follows automatically (handled by Mapbox GL JS)
 
 ### 3.3 Supported Geometry Types
@@ -192,7 +185,7 @@ The popup opens when the user clicks the extension icon:
 | `Polygon` / `MultiPolygon` | `fill` | Area overlays, zoning, regions |
 | `Point` / `MultiPoint` | `circle` | Waypoints, POIs, markers |
 
-Mixed-geometry GeoJSON files should split into multiple Mapbox layers automatically.
+Mixed-geometry Paris GeoJSON should split into multiple Mapbox layers automatically.
 
 GeometryCollection is not a base-map geometry type and must be flattened or rejected with a clear validation error. Topology and GML are not GeoJSON and are out of scope.
 
@@ -252,7 +245,7 @@ Diagnostic data is local to the tab and is not uploaded. The report must exclude
 ```
 
 - **`activeTab`** — grant access to the selected Komoot tab
-- **`storage`** — persist user preferences (colors, last loaded file URL) in `chrome.storage.local`
+- **`storage`** — persist user preferences (colors and Paris settings) in `chrome.storage.local`
 - **`alarms`** — schedule the once-per-day Paris Data refresh
 
 ### 4.2 Host Permissions
@@ -263,7 +256,7 @@ Diagnostic data is local to the tab and is not uploaded. The report must exclude
 ### 4.3 Security Considerations
 
 - GeoJSON is parsed **inside the extension** — no third-party server upload
-- User-provided URLs use HTTPS only; reject redirects to non-HTTPS origins
+- Paris data redirects must resolve to HTTPS
 - Fetches must enforce a response size limit and validate the top-level GeoJSON shape
 - Coordinate values must be finite numbers and within longitude/latitude limits
 - No user tracking, no analytics
@@ -281,12 +274,12 @@ Diagnostic data is local to the tab and is not uploaded. The report must exclude
 | **Map instance cannot be found** | Isolate discovery in the adapter and show “overlay unavailable on this page” |
 | **SPA route or map replacement** | Observe pushState/replaceState, popstate, map replacement, and map-change callbacks; reapply overlays |
 | **URL view changes** | Mapbox handles pan/zoom once sources/layers exist; do not reparse or re-inject data solely on URL changes |
-| **Large GeoJSON files** | Enforce a documented size/feature limit and show clear validation/performance errors |
+| **Large Paris datasets** | Enforce response size and feature limits |
 | **Mixed geometry types** | Add separate fill, outline, line, and circle layers from one source |
 | **User switches map style** | Listen for style-load events and reapply namespaced sources/layers |
 | **Paris network refresh fails** | Keep cached data, mark it stale, and show the last successful refresh timestamp |
 | **Paris dataset returns no active records** | Keep an explicit empty state and do not show stale active-record counts |
-| **Invalid or incomplete GeoJSON** | Reject the import with actionable validation errors and preserve the previous valid layer |
+| **Invalid or incomplete GeoJSON** | Report validation errors and preserve the previous valid layer |
 | **Extension reloaded** | Re-register content scripts and restore persisted layer definitions |
 | **Multiple Komoot tabs** | Keep layer state per tab and never apply one tab's overlay to another |
 | **Map compatibility remains uncertain** | Run opt-in diagnostics and report evidence and confidence without claiming support from canvas/script hints alone |
@@ -310,14 +303,12 @@ These are intentionally excluded from v1:
 
 ## 7. Future Enhancements (v2+)
 
-1. **Multiple overlay layers** — load and toggle several GeoJSON files independently
-2. **GPX/KML import** — convert GPX tracks and KML placemarks to GeoJSON client-side
-3. **Layer controls panel** — inline UI on the map for per-layer visibility, color, and opacity
-4. **Custom icon markers** — support icon-based Point symbols with custom images
-5. **Offline mode** — cache GeoJSON in IndexedDB for use without internet
-6. **Export overlay** — save current visible state (GeoJSON + config) as a downloadable file
-7. **Route intersection** — highlight datasets or obstacles intersecting the active route or route corridor
-8. **Scheduled status notifications** — notify users when a construction period or impact changes
+1. **Layer controls panel** — inline UI on the map for visibility, color, and opacity
+2. **Custom icon markers** — support icon-based Point symbols with custom images
+3. **Offline mode** — cache GeoJSON in IndexedDB for use without internet
+4. **Export overlay** — save current visible state (GeoJSON + config) as a downloadable file
+5. **Route intersection** — highlight datasets or obstacles intersecting the active route or route corridor
+6. **Scheduled status notifications** — notify users when a construction period or impact changes
 
 ---
 
@@ -335,11 +326,11 @@ These are intentionally excluded from v1:
 - [ ] Add a built-in Paris roadworks preset with status/date filters and a legend
 - [ ] Implement feature tooltip/details for Paris construction properties
 - [ ] Display ODbL/source attribution
-- [ ] `popup.html/js/css` — file picker, HTTPS URL input, layer controls, and status states
+- [ ] `popup.html/js/css` — Paris controls, layer controls, and status states
 - [ ] `chrome.storage.local` — persist per-tab preferences and cache policy
-- [ ] Test with mixed-geometry GeoJSON files (lines, polygons, points in one file)
+- [ ] Test with mixed-geometry GeoJSON (lines, polygons, and points)
 - [ ] Test against the live Paris export, including null properties and empty results
-- [ ] Test large GeoJSON imports, network failures, invalid JSON, and stale cache behavior
+- [ ] Test large Paris responses, network failures, invalid JSON, and stale cache behavior
 - [ ] Test map style changes, Komoot SPA navigation, and multiple tabs
 - [ ] Chrome Web Store listing (description, screenshots, icon)
 

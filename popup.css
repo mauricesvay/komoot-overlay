@@ -6,7 +6,6 @@
   --color-muted: #6b7280;
   --color-border: #e5e7eb;
   --color-primary: #2c5f2d;
-  --color-primary-hover: #1e4020;
   --color-secondary: #f3f4f6;
   --color-warning: #f59e0b;
   --color-error: #ef4444;
@@ -22,13 +21,6 @@ body {
   color: var(--color-text);
   background: var(--color-bg);
   width: 320px;
-}
-
-/* === Screen reader only === */
-
-.sr-only {
-  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
-  overflow: hidden; clip: rect(0,0,0,0); border: 0;
 }
 
 /* === Header === */
@@ -66,19 +58,6 @@ header h1 {
 
 .btn:hover { background: #d1d5db; }
 
-.btn-primary {
-  width: 100%;
-  background: var(--color-primary);
-  color: #fff;
-  border-color: var(--color-primary);
-}
-
-.btn-primary:hover { background: var(--color-primary-hover); }
-
-.btn-secondary {
-  white-space: nowrap;
-}
-
 .btn-small {
   padding: 4px 8px;
   font-size: 11px;
@@ -93,22 +72,6 @@ header h1 {
   background: var(--color-primary);
   color: #fff;
   border-color: var(--color-primary);
-}
-
-/* === URL input row === */
-
-.url-input-row {
-  display: flex;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.url-input-row input[type="url"] {
-  flex: 1;
-  padding: 6px 8px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  font-size: 12px;
 }
 
 /* === Paris section === */
